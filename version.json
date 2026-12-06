@@ -1,7 +1,7 @@
 {
-  "latest": "1.6.5",
-  "min": "1.6.5",
+  "latest": "1.6.6",
+  "min": "1.6.6",
   "url": "https://github.com/huangJUN6666/0-1/releases/latest",
-  "note": "版本源增加 gh-proxy，jsDelivr 退到最后。 jsDelivr 对 @main 缓存很久，实测会出现「新版本发出去两小时，它还在返回旧版本号」，导致旧版以为已经是最新、拦不住。 现在多个源并行取版本号最高的那份，任何一个源拿到",
+  "note": "版本清单改为直连 GitHub 官方 API，绕开所有镜像缓存。 之前 ghfast / gh-proxy / jsDelivr 都会缓存 raw 内容，新版本发出去后它们还在返回旧版本号，旧版就以为已经是最新、拦不住。 现在第一个源走 a",
   "pub": "2026-12-06"
 }
