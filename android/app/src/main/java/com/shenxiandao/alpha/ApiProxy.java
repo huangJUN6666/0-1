@@ -185,7 +185,8 @@ final class ApiProxy {
             "https://raw.githubusercontent.com/huangJUN6666/0-1/main/version.json",
             "https://ghproxy.net/https://raw.githubusercontent.com/huangJUN6666/0-1/main/version.json"
     };
-    private static final long VER_CACHE_MS = 30L * 60 * 1000;
+    /* 缓存 5 分钟：发版后旧版最多 5 分钟被拦下（原来 30 分钟太钝） */
+    private static final long VER_CACHE_MS = 5L * 60 * 1000;
     private static final ExecutorService VER_POOL = Executors.newFixedThreadPool(4);
     private volatile String verCache = null;
     private volatile long verAt = 0;

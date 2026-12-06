@@ -1120,7 +1120,9 @@ const sectorFile = () => path.join(DATA_DIR, 'sector-map.json');
 const GH_OWNER = 'huangJUN6666';
 const GH_REPO = '0-1';
 const GH_BRANCH = 'main';
-const VER_CACHE_MS = 30 * 60 * 1000;
+/* 缓存 5 分钟：发版后旧版最多 5 分钟就被拦下。原来 30 分钟太钝 ——
+   紧急下架一个版本时，用户开开关关半小时都还在放行。 */
+const VER_CACHE_MS = 5 * 60 * 1000;
 const VER_SOURCES = [
   'https://cdn.jsdelivr.net/gh/' + GH_OWNER + '/' + GH_REPO + '@' + GH_BRANCH + '/version.json',
   'https://ghfast.top/https://raw.githubusercontent.com/' + GH_OWNER + '/' + GH_REPO + '/' + GH_BRANCH + '/version.json',
