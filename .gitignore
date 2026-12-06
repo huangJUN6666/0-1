@@ -55,15 +55,13 @@ preview/
 dist-win7/
 
 # ── 调试脚本 / 界面走查截图（不进仓库）─────────────────────
-_*.js
-_*.png
-_*.txt
+_*
 index.html.bak-*
 *.bak-*
 
 # ── 发码台账 / 签名工程，绝不能公开 ────────────────────────
 android-keygen/
-licenses-android-*.txt
+licenses-*.txt
 tools/_cal*
 
 # 调试用临时目录（Edge profile / 抓包缓存）
