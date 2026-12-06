@@ -7,14 +7,10 @@ name: ios-ipa
 # 免费额度：public 仓库不扣分钟数；private 仓库每月 2000 分钟，macOS 按 10 倍算，
 # 一次构建约 3~5 分钟 → 折算 30~50 分钟额度，够跑几十次。
 
+# 只在手动触发时跑：本仓库对外只发安卓 A 版，改页面不该顺带拉起一次
+# macOS 构建。要用的时候在 Actions 页面点「Run workflow」即可。
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - "ios/**"
-      - "index.html"
-      - "data.js"
-      - ".github/workflows/ios.yml"
 
 jobs:
   build:
