@@ -27,18 +27,10 @@
 **其他**
 - AI 解读（DeepSeek / 自定义接口），读得到当前条件和命中列表
 - 三套主题：夜间、日间、护眼
-- 桌面端与安卓端同一套界面
 
 ## 安装
 
-**Android**：到 [Releases](https://github.com/huangJUN6666/0-1/releases/latest) 下载 APK 安装，Android 8.0 及以上。
-
-**Windows**：仓库只发布安卓包。桌面版请自行用 `build-exe.js` 打包：
-
-```bash
-npm install
-node build-exe.js
-```
+到 [Releases](https://github.com/huangJUN6666/0-1/releases/latest) 下载 APK 安装，Android 8.0 及以上。
 
 ## 数据源
 
