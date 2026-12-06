@@ -31,9 +31,14 @@
 
 ## 安装
 
-**Windows**：下载 `0-1.exe`，双击运行。
+**Android**：到 [Releases](https://github.com/huangJUN6666/0-1/releases/latest) 下载 APK 安装，Android 8.0 及以上。
 
-**Android**：下载 APK 安装，Android 8.0 及以上。
+**Windows**：仓库只发布安卓包。桌面版请自行用 `build-exe.js` 打包：
+
+```bash
+npm install
+node build-exe.js
+```
 
 ## 数据源
 
