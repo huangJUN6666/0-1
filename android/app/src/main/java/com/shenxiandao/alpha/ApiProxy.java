@@ -285,9 +285,12 @@ final class ApiProxy {
             });
         }
 
+        /* 四个源并发收全，取版本号最高的那份，总预算 6 秒。
+           不能"谁先回用谁"：jsDelivr 对 @main 有十几小时 CDN 缓存，发新版后
+           它可能还返回旧的 min，旧版就锁不住了。取最高版本天然免疫缓存滞后。 */
         JSONObject got = null;
         String gotSrc = "";
-        long deadline = now + 7000;
+        long deadline = now + 6000;
         for (int i = 0; i < VER_SOURCES.length; i++) {
             long left = deadline - System.currentTimeMillis();
             if (left <= 200) break;
@@ -302,7 +305,10 @@ final class ApiProxy {
             try {
                 String[] pair = f.get();
                 JSONObject j = verNorm(new JSONObject(pair[0]));
-                if (j != null) { got = j; gotSrc = pair[1]; break; }
+                if (j != null && (got == null || cmpVer(j.optString("latest"), got.optString("latest")) > 0)) {
+                    got = j;
+                    gotSrc = pair[1];
+                }
             } catch (Exception ignored) { /* 这个源坏了，等下一个 */ }
         }
 

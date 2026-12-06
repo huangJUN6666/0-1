@@ -1204,24 +1204,40 @@ function verOut(d, src, stale) {
   };
 }
 
-/* 多源并发，谁先给出合法 JSON 就用谁。总预算 7 秒。 */
+/* 多源并发，全部收完取「版本号最高」的那份。总预算 6 秒。
+   不能"谁先到用谁"：jsDelivr 对 @main 有十几小时 CDN 缓存，发新版后它可能
+   还返回旧的 min，旧版就锁不住了。取最高版本天然免疫缓存滞后 —— 只要有
+   任何一个源拿到了新版本，就以新的为准。全挂则返回 null，交给上层用盘上缓存。 */
 function verRace(timeoutMs) {
-  return new Promise((resolve, reject) => {
-    let left = VER_SOURCES.length, done = false;
-    const errs = [];
-    if (!left) return reject(new Error('没有可用的版本源'));
-    const deadline = Date.now() + (timeoutMs || 7000);
-    VER_SOURCES.forEach(src => {
-      httpText(src, 6000).then(t => {
-        if (done || Date.now() > deadline) return;
+  return new Promise((resolve) => {
+    const list = VER_SOURCES || [];
+    if (!list.length) return resolve(null);
+
+    let left = list.length;
+    const got = [];
+    let settled = false;
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (!got.length) return resolve(null);
+      let best = got[0];
+      for (let i = 1; i < got.length; i++) {
+        if (cmpVer(got[i].j.latest, best.j.latest) > 0) best = got[i];
+      }
+      resolve(best);
+    };
+
+    const timer = setTimeout(finish, Math.max(1200, timeoutMs || 3200));
+    if (timer.unref) timer.unref();
+
+    list.forEach(src => {
+      httpText(src, 3000).then(t => {
         let j = null;
         try { j = verNorm(JSON.parse(t)); } catch (e) { j = null; }
-        if (!j) throw new Error('bad json');
-        done = true;
-        resolve({ j, src });
-      }).catch(e => {
-        errs.push(String((e && e.message) || e));
-        if (--left === 0 && !done) reject(new Error(errs.join(' | ')));
+        if (j) got.push({ j, src });
+      }).catch(() => { /* 这个源挂了，等别的 */ }).then(() => {
+        if (--left === 0) { clearTimeout(timer); finish(); }
       });
     });
   });
@@ -1240,7 +1256,7 @@ async function verLoad(force) {
       return verOut(VER.data, 'disk', false);
     }
     let got = null;
-    try { got = await verRace(7000); } catch (e) { /* 全部源都挂了，往下用盘上的 */ }
+    try { got = await verRace(3200); } catch (e) { /* 全部源都挂了，往下用盘上的 */ }
     if (got) {
       VER.data = got.j; VER.at = now; VER.src = got.src;
       try { fs.writeFileSync(verFile(), JSON.stringify({ at: now, data: got.j })); } catch (e) { /* 只读目录就算了 */ }

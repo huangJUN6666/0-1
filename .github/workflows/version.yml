@@ -61,3 +61,10 @@ jobs:
             git commit -m "chore: version.json → ${{ github.event.release.tag_name }}"
             git push
           fi
+
+      # jsDelivr 对 @main 有十几小时 CDN 缓存，不主动刷的话旧版可能迟迟锁不住。
+      # 客户端那边也做了「取最高版本」兜底，这里是第二道保险。
+      - name: 刷新 jsDelivr 缓存
+        run: |
+          curl -sS --max-time 25 "https://purge.jsdelivr.net/gh/${{ github.repository }}@main/version.json" || true
+
