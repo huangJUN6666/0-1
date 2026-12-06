@@ -183,6 +183,9 @@ final class ApiProxy {
        「新版本发了两小时，它还在返回旧版本号」。取最高版本的逻辑能兜住滞后，
        但没必要让它抢在最前面。 */
     private static final String[] VER_SOURCES = {
+            /* 打头这个走 GitHub 官方 API，不经过任何镜像缓存 —— 镜像（ghfast /
+               gh-proxy / jsDelivr）都会缓存 raw 内容，新版发出去几分钟内还在给旧号。 */
+            "https://api.github.com/repos/huangJUN6666/0-1/contents/version.json",
             "https://ghfast.top/https://raw.githubusercontent.com/huangJUN6666/0-1/main/version.json",
             "https://gh-proxy.com/https://raw.githubusercontent.com/huangJUN6666/0-1/main/version.json",
             "https://raw.githubusercontent.com/huangJUN6666/0-1/main/version.json",
@@ -191,7 +194,7 @@ final class ApiProxy {
     };
     /* 缓存 5 分钟：发版后旧版最多 5 分钟被拦下（原来 30 分钟太钝） */
     private static final long VER_CACHE_MS = 5L * 60 * 1000;
-    private static final ExecutorService VER_POOL = Executors.newFixedThreadPool(5);
+    private static final ExecutorService VER_POOL = Executors.newFixedThreadPool(6);
     private volatile String verCache = null;
     private volatile long verAt = 0;
 
@@ -286,7 +289,9 @@ final class ApiProxy {
         for (final String src : VER_SOURCES) {
             cs.submit(new Callable<String[]>() {
                 public String[] call() throws Exception {
-                    Http.R r = Http.get(src, Http.h("Accept", "application/json"), 5500);
+                    String acc = src.startsWith("https://api.github.com/")
+                            ? "application/vnd.github.raw" : "application/json";
+                    Http.R r = Http.get(src, Http.h("Accept", acc), 5500);
                     if (r.status != 200) throw new java.io.IOException("HTTP " + r.status);
                     return new String[]{ r.text(), src };
                 }

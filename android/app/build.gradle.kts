@@ -17,8 +17,8 @@ android {
         applicationId = "com.shenxiandao.alpha"
         minSdk = 24
         targetSdk = 35
-        versionCode = 60
-        versionName = "1.6.5"
+        versionCode = 61
+        versionName = "1.6.6"
         /* 普通版留空；A 版由 flavor 覆盖成 "A"，页面靠这个值裁剪设置项 */
         buildConfigField("String", "EDITION", "\"\"")
     }

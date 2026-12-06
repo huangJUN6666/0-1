@@ -1127,6 +1127,11 @@ const VER_CACHE_MS = 5 * 60 * 1000;
    「新版本发了两小时，它还在返回旧版本号」。取最高版本的逻辑能兜住这种滞后，
    但没必要让它抢在最前面。 */
 const VER_SOURCES = [
+  /* 打头这个走 GitHub 官方 API，不经过任何镜像缓存 —— 实测镜像（ghfast /
+     gh-proxy / jsDelivr）都会缓存 raw 内容，新版发出去几分钟内它们还在给旧号。
+     API 这条路每次都是最新的，代价是每小时 60 次的匿名额度，够用。 */
+  { url: 'https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/version.json',
+    accept: 'application/vnd.github.raw' },
   'https://ghfast.top/https://raw.githubusercontent.com/' + GH_OWNER + '/' + GH_REPO + '/' + GH_BRANCH + '/version.json',
   'https://gh-proxy.com/https://raw.githubusercontent.com/' + GH_OWNER + '/' + GH_REPO + '/' + GH_BRANCH + '/version.json',
   'https://raw.githubusercontent.com/' + GH_OWNER + '/' + GH_REPO + '/' + GH_BRANCH + '/version.json',
@@ -1136,8 +1141,9 @@ const VER_SOURCES = [
 const verFile = () => path.join(DATA_DIR, 'version-cache.json');
 const VER = { data: null, at: 0, src: '', busy: null };
 
-/* 极简 GET：只要文本。重定向跟一次（jsDelivr 有时 302 到 CDN 节点）。 */
-function httpText(url, timeoutMs, hop) {
+/* 极简 GET：只要文本。重定向跟一次（jsDelivr 有时 302 到 CDN 节点）。
+   accept 用来问 api.github.com 要原始文件（Accept: application/vnd.github.raw）。 */
+function httpText(url, timeoutMs, hop, accept) {
   return new Promise((resolve, reject) => {
     let lib;
     try { lib = new URL(url).protocol === 'https:' ? https : http; }
@@ -1145,7 +1151,7 @@ function httpText(url, timeoutMs, hop) {
     const req = lib.get(url, {
       headers: {
         'User-Agent': 'alpha-version-check/1.0',
-        'Accept': 'application/json',
+        'Accept': accept || 'application/json',
         'Cache-Control': 'no-cache'
       }
     }, r => {
@@ -1153,7 +1159,7 @@ function httpText(url, timeoutMs, hop) {
         r.resume();
         let next;
         try { next = new URL(r.headers.location, url).toString(); } catch (e) { return reject(e); }
-        return resolve(httpText(next, timeoutMs, (hop || 0) + 1));
+        return resolve(httpText(next, timeoutMs, (hop || 0) + 1, accept));
       }
       if (r.statusCode !== 200) {
         r.resume();
@@ -1237,8 +1243,10 @@ function verRace(timeoutMs) {
     const timer = setTimeout(finish, Math.max(1200, timeoutMs || 3200));
     if (timer.unref) timer.unref();
 
-    list.forEach(src => {
-      httpText(src, 3000).then(t => {
+    list.forEach(item => {
+      const src = typeof item === 'string' ? item : item.url;
+      const acc = typeof item === 'string' ? null : item.accept;
+      httpText(src, 3000, 0, acc).then(t => {
         let j = null;
         try { j = verNorm(JSON.parse(t)); } catch (e) { j = null; }
         if (j) got.push({ j, src });
