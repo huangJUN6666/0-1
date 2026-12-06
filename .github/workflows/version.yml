@@ -26,6 +26,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
           URL: https://github.com/${{ github.repository }}/releases/latest
           NAME: ${{ github.event.release.name }}
+          BODY: ${{ github.event.release.body }}
         run: |
           set -e
           V="${TAG#v}"
@@ -33,7 +34,16 @@ jobs:
             echo "tag 不是 x.y.z 形式，跳过：$TAG"
             exit 0
           fi
-          NOTE="${NAME:-$TAG}"
+
+          # 更新提示优先用 Release 说明正文，取不到再用版本名，最后兜底一句人话
+          NOTE="$(printf '%s' "${BODY:-}" | sed -e 's/\r$//' | grep -v '^[[:space:]]*$' | head -n 3 | paste -sd ' ' -)"
+          if [ -z "$NOTE" ]; then NOTE="${NAME:-}"; fi
+          if [ -z "$NOTE" ] || [ "$NOTE" = "$V" ] || [ "$NOTE" = "$TAG" ]; then
+            NOTE="发现新版本 $V，请下载新版覆盖安装。"
+          fi
+          # 控制长度，避免弹窗里一大段
+          NOTE="$(printf '%s' "$NOTE" | cut -c1-120)"
+
           PUB="$(date -u +%F)"
           jq -n --arg latest "$V" --arg min "$V" --arg url "$URL" \
                 --arg note "$NOTE" --arg pub "$PUB" \
