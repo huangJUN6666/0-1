@@ -191,8 +191,11 @@ final class ApiProxy {
     private volatile String verCache = null;
     private volatile long verAt = 0;
 
+    /* 阀门对所有正式包生效，不再只认 A 版。
+       原来要求 EDITION=="A"，结果装成普通版时 gate=false，版本清单读到了也不拦人。
+       DEBUG 包照旧放行，免得开发时把自己锁在门外。 */
     private static boolean gateOn() {
-        return !BuildConfig.DEBUG && "A".equals(BuildConfig.EDITION);
+        return !BuildConfig.DEBUG;
     }
 
     private static int cmpVer(String a, String b) {
