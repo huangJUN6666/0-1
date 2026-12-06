@@ -179,15 +179,19 @@ final class ApiProxy {
      *
      * 只锁 A 版的 release 包：BuildConfig.DEBUG 为真时永远放行，
      * 自己用 debug 编译测试时不会被自己的闸门挡在门外。 */
+    /* jsDelivr 放最后：它对 @main 有十几小时 CDN 缓存，实测会出现
+       「新版本发了两小时，它还在返回旧版本号」。取最高版本的逻辑能兜住滞后，
+       但没必要让它抢在最前面。 */
     private static final String[] VER_SOURCES = {
-            "https://cdn.jsdelivr.net/gh/huangJUN6666/0-1@main/version.json",
             "https://ghfast.top/https://raw.githubusercontent.com/huangJUN6666/0-1/main/version.json",
+            "https://gh-proxy.com/https://raw.githubusercontent.com/huangJUN6666/0-1/main/version.json",
             "https://raw.githubusercontent.com/huangJUN6666/0-1/main/version.json",
-            "https://ghproxy.net/https://raw.githubusercontent.com/huangJUN6666/0-1/main/version.json"
+            "https://ghproxy.net/https://raw.githubusercontent.com/huangJUN6666/0-1/main/version.json",
+            "https://cdn.jsdelivr.net/gh/huangJUN6666/0-1@main/version.json"
     };
     /* 缓存 5 分钟：发版后旧版最多 5 分钟被拦下（原来 30 分钟太钝） */
     private static final long VER_CACHE_MS = 5L * 60 * 1000;
-    private static final ExecutorService VER_POOL = Executors.newFixedThreadPool(4);
+    private static final ExecutorService VER_POOL = Executors.newFixedThreadPool(5);
     private volatile String verCache = null;
     private volatile long verAt = 0;
 

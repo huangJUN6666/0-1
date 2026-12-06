@@ -1123,11 +1123,15 @@ const GH_BRANCH = 'main';
 /* 缓存 5 分钟：发版后旧版最多 5 分钟就被拦下。原来 30 分钟太钝 ——
    紧急下架一个版本时，用户开开关关半小时都还在放行。 */
 const VER_CACHE_MS = 5 * 60 * 1000;
+/* 五个源。jsDelivr 放最后：它对 @main 有十几小时 CDN 缓存，实测会出现
+   「新版本发了两小时，它还在返回旧版本号」。取最高版本的逻辑能兜住这种滞后，
+   但没必要让它抢在最前面。 */
 const VER_SOURCES = [
-  'https://cdn.jsdelivr.net/gh/' + GH_OWNER + '/' + GH_REPO + '@' + GH_BRANCH + '/version.json',
   'https://ghfast.top/https://raw.githubusercontent.com/' + GH_OWNER + '/' + GH_REPO + '/' + GH_BRANCH + '/version.json',
+  'https://gh-proxy.com/https://raw.githubusercontent.com/' + GH_OWNER + '/' + GH_REPO + '/' + GH_BRANCH + '/version.json',
   'https://raw.githubusercontent.com/' + GH_OWNER + '/' + GH_REPO + '/' + GH_BRANCH + '/version.json',
-  'https://ghproxy.net/https://raw.githubusercontent.com/' + GH_OWNER + '/' + GH_REPO + '/' + GH_BRANCH + '/version.json'
+  'https://ghproxy.net/https://raw.githubusercontent.com/' + GH_OWNER + '/' + GH_REPO + '/' + GH_BRANCH + '/version.json',
+  'https://cdn.jsdelivr.net/gh/' + GH_OWNER + '/' + GH_REPO + '@' + GH_BRANCH + '/version.json'
 ];
 const verFile = () => path.join(DATA_DIR, 'version-cache.json');
 const VER = { data: null, at: 0, src: '', busy: null };
