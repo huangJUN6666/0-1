@@ -69,3 +69,7 @@ tools/_cal*
 # 调试用临时目录（Edge profile / 抓包缓存）
 tools/_*/
 tools/_*
+
+# 根目录散落的截图 / 素材备份目录
+/*.png
+_alt/
