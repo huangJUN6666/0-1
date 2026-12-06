@@ -1,0 +1,16 @@
+{
+  "name": "alpha-selector",
+  "version": "1.0.0",
+  "private": true,
+  "description": "0-1 · 量化选股辅助工具（从 0 到 1，可打包为单文件 exe）",
+  "scripts": {
+    "start": "node server.js",
+    "build": "node build-exe.js",
+    "icon": "node build-icon.js"
+  },
+  "devDependencies": {
+    "postject": "^1.0.0-alpha.6",
+    "resedit": "^3.1.0",
+    "terser": "^5.51.2"
+  }
+}

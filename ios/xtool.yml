@@ -1,0 +1,10 @@
+# xtool 工程描述（路线 A）
+# xtool 不读 .xcodeproj，它读这个文件拿 Bundle ID 之类的信息。
+# 免费 Apple ID 签名时 xtool 会自动给 Bundle ID 加前缀（同一个 Apple ID 不能复用一个 App ID），
+# 这是正常现象，装到手机上名字不变。
+name: Alpha
+bundleID: com.shenxiandao.alpha
+displayName: 0-1
+version: "1.6.0"
+buildNumber: "1"
+minimumOSVersion: "15.0"

@@ -1,0 +1,67 @@
+name: ios-ipa
+
+# 路线 C：把仓库丢上 GitHub，让苹果官方的 macOS runner 帮你编译。
+# 产出是「未签名 .ipa」，下载回来后在本机用 iloader / Sideloadly 签自己的
+# 免费 Apple ID 装进手机 —— 签名那一步不需要 Mac，编译这一步需要。
+#
+# 免费额度：public 仓库不扣分钟数；private 仓库每月 2000 分钟，macOS 按 10 倍算，
+# 一次构建约 3~5 分钟 → 折算 30~50 分钟额度，够跑几十次。
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "ios/**"
+      - "index.html"
+      - "data.js"
+      - ".github/workflows/ios.yml"
+
+jobs:
+  build:
+    # macos-13 于 2025-12-04 退役、macos-14 于 2026-11-02 退役，
+    # 这两个 label 现在都会永远排队（或被判「机型不支持」）。用 macos-15。
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 同步网页资源
+        # Key 从 Secrets 注入，不写进仓库。三个 Secret 都没配时这一步会直接失败，
+        # 免得编出个「打开全是未配置」的包。
+        env:
+          FUYAO_KEY: ${{ secrets.FUYAO_KEY }}
+          TDX_KEY: ${{ secrets.TDX_KEY }}
+          DEEPSEEK_KEY: ${{ secrets.DEEPSEEK_KEY }}
+        run: node ios/scripts/sync-assets.js
+
+      - name: 安装 XcodeGen
+        run: brew install xcodegen
+
+      - name: 生成工程
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: 编译（不签名）
+        working-directory: ios
+        run: |
+          # 用 -target 而不是 -scheme：XcodeGen 默认不生成 scheme，
+          # 少一个「scheme 不存在」的失败点。产物路径用 CONFIGURATION_BUILD_DIR 钉死。
+          xcodebuild -project Alpha.xcodeproj -target Alpha \
+            -configuration Release -sdk iphoneos \
+            CONFIGURATION_BUILD_DIR="$GITHUB_WORKSPACE/out/app" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" build
+
+      - name: 打成 ipa
+        run: |
+          ls -la out/app
+          mkdir -p out/Payload
+          cp -R out/app/Alpha.app out/Payload/
+          cd out && zip -qry Alpha-unsigned.ipa Payload
+          ls -lh Alpha-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Alpha-unsigned-ipa
+          path: out/Alpha-unsigned.ipa
+          if-no-files-found: error

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 跟 iOS 那张 1024 图标的底色取同一个值（#0E121F）。
+         自适应图标的前景层是透明的，桌面看到的底就是这个颜色；
+         差一两个色阶肉眼看不出来，但两块颜色不一样时边缘会露出一圈。 -->
+    <color name="ic_launcher_background">#0E121F</color>
+</resources>

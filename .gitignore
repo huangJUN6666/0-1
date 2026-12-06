@@ -1,0 +1,71 @@
+# ── 打包产物 ────────────────────────────────────────────────
+# exe 各 91 MB、apk 3.3 MB，仓库里放二进制没意义，Actions 也不看它们
+dist/
+build/
+
+# ── 安卓构建中间产物 ────────────────────────────────────────
+android/build/
+android/app/build/
+android/.gradle/
+android/local.properties
+android/app/release/
+*.keystore
+*.jks
+
+# ── iOS 生成物（构建前由 sync-assets.js 重新生成）───────────
+ios/Sources/Alpha/Resources/www/
+ios/Sources/Alpha/Resources/preset-store.json
+ios/Sources/Alpha/Resources/preset-secrets.json
+ios/Alpha.xcodeproj/
+ios/.build/
+ios/*.ipa
+
+# ── 真·密钥，绝不能进 GitHub ────────────────────────────────
+# 里面躺着 tdx / fuyao 的真实 Key。CI 会自动回退到 ci/ 下的脱敏副本
+# （tools/make-ci-presets.js 生成），打出来的包能跑，Key 自己填。
+android/app/src/main/assets/preset-store.json
+android/app/src/main/assets/preset-secrets.json
+secrets.json
+*.p12
+*.mobileprovision
+
+# ── 依赖 / 缓存 ────────────────────────────────────────────
+node_modules/
+.pnpm-store/
+.parcel-cache/
+
+# ── 编辑器 / 系统 ──────────────────────────────────────────
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+.vscode/
+.idea/
+
+# ── 调试截图（tools/_*.png 是回归脚本的产物）───────────────
+tools/_*.png
+
+# ── 内部笔记 / 调试脚本，不进仓库 ──────────────────────────
+.workbuddy-ai/
+_audit/
+
+# ── 本机运行产物 / 历史构建（data 1.2 GB，绝不能进仓库）────
+data/
+preview/
+dist-win7/
+
+# ── 调试脚本 / 界面走查截图（不进仓库）─────────────────────
+_*.js
+_*.png
+_*.txt
+index.html.bak-*
+*.bak-*
+
+# ── 发码台账 / 签名工程，绝不能公开 ────────────────────────
+android-keygen/
+licenses-android-*.txt
+tools/_cal*
+
+# 调试用临时目录（Edge profile / 抓包缓存）
+tools/_*/
+tools/_*

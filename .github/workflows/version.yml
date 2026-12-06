@@ -1,0 +1,53 @@
+name: 发布版本后同步 version.json
+
+# 在 GitHub 上发布 Release 之后自动执行：
+#   · 把 tag 去掉 v 前缀当作版本号
+#   · latest 和 min 都写成这个版本 → 旧版下一次启动就被拦下
+#   · 提交回 main
+# 也就是说，发版只需要在网页上点「Publish release」，别的都不用管。
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: 写入版本清单
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          URL: https://github.com/${{ github.repository }}/releases/latest
+          NAME: ${{ github.event.release.name }}
+        run: |
+          set -e
+          V="${TAG#v}"
+          if ! echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "tag 不是 x.y.z 形式，跳过：$TAG"
+            exit 0
+          fi
+          NOTE="${NAME:-$TAG}"
+          PUB="$(date -u +%F)"
+          jq -n --arg latest "$V" --arg min "$V" --arg url "$URL" \
+                --arg note "$NOTE" --arg pub "$PUB" \
+            '{latest:$latest, min:$min, url:$url, note:$note, pub:$pub}' > version.json
+          cat version.json
+
+      - name: 提交
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.json
+          if git diff --staged --quiet; then
+            echo "version.json 没变化"
+          else
+            git commit -m "chore: version.json → ${{ github.event.release.tag_name }}"
+            git push
+          fi
