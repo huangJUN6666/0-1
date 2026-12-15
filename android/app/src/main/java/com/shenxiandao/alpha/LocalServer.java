@@ -130,7 +130,16 @@ final class LocalServer {
 
             Res res = new Res(out, method.equals("HEAD"));
 
-            if (path.startsWith("/api/")) {
+            if ("/__a".equals(path)) {
+                /* A 版加密页面的密钥后半段：只在 a flavor 的 assets 里有这个文件，
+                 * 普通版没有，返回 404 即可（普通版页面不请求它）。 */
+                if (assets.exists("__a")) {
+                    res.header("Cache-Control", "no-store");
+                    res.status(200).bytes("text/plain; charset=utf-8", assets.read("__a"));
+                } else {
+                    res.text(404, "");
+                }
+            } else if (path.startsWith("/api/")) {
                 api.handle(path, query, method, reqBody, headers, res);
             } else {
                 serveAsset(path, headers, res);

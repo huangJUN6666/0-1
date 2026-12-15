@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "build": "node build-exe.js",
-    "icon": "node build-icon.js"
+    "icon": "node build-icon.js",
+    "build:a": "node tools/build-android-a.js"
   },
   "devDependencies": {
     "postject": "^1.0.0-alpha.6",

@@ -45,7 +45,11 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            /* R8 压缩 + 类/方法名混淆：反编译出来是 a/b/c，读不到业务命名。
+             * 工程里没有反射 / JNI / @JavascriptInterface，不需要额外 keep 规则。 */
+            isMinifyEnabled = true
+            isShrinkResources = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             /* 自用工具，release 直接沿用 debug 签名，省掉一套 keystore 管理 */
             signingConfig = signingConfigs.getByName("debug")
         }

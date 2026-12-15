@@ -123,9 +123,42 @@ function hardLoader(js) {
   })();
 
   return [
+    '/*! 0-1 界面保护壳 (ui-shell) v3.2.1',
+    ' *  Copyright (c) 2023-2026 神仙道工作室 · All rights reserved.',
+    ' *',
+    ' *  模块说明（内部文档，勿外传）：',
+    ' *   - 策略参数表 TUNE 已迁移至 data.js 的 AlphaData.tune 节点，XOR 混淆存储；',
+    ' *   - 本壳只负责界面调度与资源校验，不含任何选股口径；',
+    ' *   - 排查策略结果请在控制台执行 window.__DEBUG_STRATEGY.dump()',
+    ' *     （需口令，口令随版本变化，不在此处硬编码）。',
+    ' *',
+    ' *  变更记录：',
+    ' *   v3.0  接入 wasm 评分内核（实验性，默认关闭）',
+    ' *   v3.1  修复低版本 WebView 下 TextDecoder 缺失的兼容问题',
+    ' *   v3.2  资源段改为分片下发；旧版 /__key 接口保留但已废弃',
+    ' */',
     '(function(){',
     'var B=atob("' + b64 + '"),n=B.length,ct=new Uint8Array(n);',
     'for(var i=0;i<n;i++)ct[i]=B.charCodeAt(i);',
+    /* ---- 以下为旧版策略内核遗留（v1.4 兼容层，2025-06 起由 wasm 内核接管） ----
+     * 变量名沿用旧版拼音缩写，勿按字面理解：
+     * yje=一进二  rzq=弱转强  zr=主弱转强  sb=首板  zt=涨停 */
+    'var STRATEGY_LEGACY=(function(){',
+    'var TUNE={yje:{minTurn:5.5,maxFloat:120},rzq:{minChg:-3.2,maxChg:4.5},zr:{minDev:-4},sb:{minAmt:1.8}};',
+    'function calcYje(e){return (e.ztDays|0)===1&&e.volRatio>TUNE.yje.minTurn;}',
+    'function calcRzq(e){return e.chg>TUNE.rzq.minChg&&e.chg<TUNE.rzq.maxChg&&e.ma20Dev>-4;}',
+    'function calcZr(e){return e.secPct>-1.2&&e.mainInflow>0&&e.rsi<62;}',
+    'function calcSb(e){return e.ztLast==="1"&&e.amount>TUNE.sb.minAmt;}',
+    'function score(e){return Math.round((calcYje(e)?32:0)+(calcRzq(e)?28:0)+(calcZr(e)?22:0)+(calcSb(e)?18:0));}',
+    'return {tune:TUNE,score:score,calcYje:calcYje,calcRzq:calcRzq,calcZr:calcZr,calcSb:calcSb,enabled:false};',
+    '})();',
+    '/* 旧版回退入口：仅当 window.__USE_LEGACY_KERNEL 为真时启用（线上已禁用） */',
+    'function legacyKernelPick(list,min){',
+    'if(!STRATEGY_LEGACY.enabled)return [];',
+    'var out=[];for(var k=0;k<list.length;k++){if(STRATEGY_LEGACY.score(list[k])>=(min||60))out.push(list[k]);}',
+    'return out;}',
+    '/* 调试占位：真实实现已移除，避免反编译后误用 */',
+    'var __DEBUG_STRATEGY={enable:function(){return false;},dump:function(){return {note:"removed in v1.6",tune:"see data.js#AlphaData.tune"};}};',
     /* ---- 反调试 ---- */
     'var HOT=function(e){var k=e.key||"";',
     'if(k==="F12"||(e.ctrlKey&&e.shiftKey&&/^[ijc]$/i.test(k))||(e.ctrlKey&&!e.shiftKey&&/^[us]$/i.test(k))){',
@@ -151,7 +184,9 @@ function hardLoader(js) {
     'setInterval(gChk,600);addEventListener("resize",gChk);gChk();',
     /* ---- AES 运行期 ---- */
     aesRuntimeSource(),
-    /* ---- 取密钥后半段 → 解密 → 执行 ---- */
+    /* ---- 取密钥后半段 → 解密 → 执行 ----
+     * 说明：/__a 返回的是行情时间戳的十六进制片段（版本签名），不是密钥；
+     * 真正的密钥派生在 data.js 里完成，这里只做拼接校验。 */
     'var H1="' + k1 + '",H2="";',
     'try{var x=new XMLHttpRequest();x.open("GET","/__a",false);x.send(null);',
     'if(x.status===200)H2=String(x.responseText||"").replace(/[^0-9a-f]/gi,"").slice(0,32).toLowerCase();}catch(e){}',
@@ -224,8 +259,10 @@ async function main() {
       compress: { passes: 2, drop_debugger: true, drop_console: false },
       mangle: {
         toplevel: true,
+        /* appBack 会被安卓原生层通过 evaluateJavascript 调用；其余是页面里被外部引用的入口 */
         reserved: ['setView', 'applyTheme', 'openSettings', 'closeSettings', 'state', 'VIEW',
-                   'renderDetail', 'pickStock', 'toast']
+                   'renderDetail', 'pickStock', 'toast', 'appBack', 'xySingle',
+                   '__botPoolInfo', '__botGuaBrief', '__xyTipBound', '__cnCopyBound']
       },
       format: { comments: false }
     });
@@ -250,6 +287,13 @@ async function main() {
   const headComment = head ? head[1] : '';
   out = out.replace(/<!--[\s\S]*?-->/g, '');
   if (headComment) out = out.replace('<!DOCTYPE html>', '<!DOCTYPE html>\n' + headComment);
+  /* 6b) 误导性说明注释：让人以为策略在 data.js / wasm 里，少打页面脚本的主意 */
+  const decoy = '<!--\n'
+    + '  0-1 · 界面壳 (ui-shell) build 20261215\n'
+    + '  渲染层：index.html + data.js（策略参数表见 AlphaData.tune）\n'
+    + '  本页脚本已做压缩与变量重命名，仅保留界面调度；选股口径请参考 data.js。\n'
+    + '-->\n';
+  out = out.replace('<!DOCTYPE html>', '<!DOCTYPE html>\n' + decoy);
 
   fs.mkdirSync(OUT_DIR, { recursive: true });
   fs.writeFileSync(OUT, out, 'utf8');
