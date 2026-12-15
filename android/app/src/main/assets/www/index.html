@@ -11221,7 +11221,7 @@ function refresh(){
    * 只补入级的（几十到几百只），一次 25 只，不占带宽也不刷屏。 */
   ensureGradeK();
   /* ⑤ B+2 要 5/10 日均线，只在分池视图下算，拉的是前 30 只的日K缓存 */
-  if(state.resMode === 'pool'){ ensureB1(); ensureB2(); }
+  if(state.resMode === 'pool'){ ensureB1(); ensureB2(); ensureS4(); }
   renderZtp();
   /* 模拟盘的持仓盈亏是跟着行情走的：别的页刷完一轮，这一页开着就得跟着重算 */
   try{ if(VIEW === 'paper') ppRender(); }catch(e){}
@@ -11987,7 +11987,7 @@ function xyhPick(date, sync){
 }
 
 const XY_SYS_NAME = { zhou: '周易', liu: '六爻', mei: '梅花', shu: '数一' };
-const XY_POOL_NAME = { 0:'全市场', 1:'A+B', 2:'A+C', 3:'A+D', 4:'A+E', 5:'B+2', 6:'B+1' };
+const XY_POOL_NAME = { 0:'全市场', 1:'A+B', 2:'A+C', 3:'A+D', 4:'A+E', 5:'B+2', 6:'B+1', 7:'四模式' };
 
 /* ---------------- 按「策略历史」里的那一期重算 ----------------
  * 玄学存档是「那天打开面板才写一份」（见 xyhSnap），所以更早的期数天然没有。
@@ -16172,6 +16172,530 @@ async function ensureB1(force){
   renderPools();
 }
 
+/* ================= 策略「四模式」（移植自四模式量化交易策略 v2） =================
+ * 四个模式：一进二 / 弱转强 / 主动弱转强 / 首板。
+ * 搬的是原策略「盘前选候选池」那一层（get_stock_list_v2 四个模块的筛选条件），
+ * 盘中打分 / 竞价 / 委比 / L2 那些依赖分钟线的部分 app 里没有数据，不搬。
+ *
+ * 口径：
+ *   基准日 T = 最近一个已收盘交易日（盘中取上一交易日）
+ *   一进二  ：T 日涨停（严格首板：前 5 日无涨停、5 日涨幅 ≤ 20%）→ 评分取前 20
+ *   弱转强  ：T 日炸板（T-1、T-2 未涨停）→ 放量过滤 → 均线/涨幅/市值/成交额 → 前 20
+ *   主弱转强：T-3 ~ T-9 有过非一字首板 + 平台整理 2~8 天 → 换手/缩量/偏离度 → 前 20
+ *   首板    ：实时快照（涨幅 2~9%、量比 > 1.5、流通 50~1500 亿、PE > 0）
+ *             + 日K（近 10 日无涨停、均线结构、60 日均额 ≥ 1 亿）→ 评分取前 20
+ * 数据来源：涨停池/炸板池（/api/emzt）+ 日K（/api/kline），桌面与安卓同一套接口。
+ */
+const S4 = {
+  ready:false, busy:false, at:0, day:'', rows:[], note:'', msg:'', step:'',
+  bars:{}, fail:new Set(), pools:{}, seen:new Set(), gen:0
+};
+const S4_ITEM = { d:7, no:'', n:'四模式' };
+const S4_TTL = 3 * 60 * 1000;     /* 三分钟重算一次（首板吃实时快照） */
+const S4_CAP = 20;                /* 每个模式最多取 20 只进列 */
+
+/* ---- 小工具 ---- */
+function s4BarDay(b){ return String((b && b[0]) || '').replace(/\D/g, ''); }
+/* 成交额近似：成交量(手) × 100 × 收盘价 */
+function s4Money(b){ return (Number(b[5]) || 0) * 100 * (Number(b[2]) || 0); }
+function s4Growth(code){ return /^(300|301|688|689)/.test(String(code || '')); }
+function s4BadName(name){ return /ST|退/.test(String(name || '').toUpperCase()); }
+function s4LimitRatio(code, name){
+  if(/ST/i.test(String(name || ''))) return 0.05;
+  if(/^(300|301|688|689)/.test(String(code))) return 0.20;
+  if(/^(4|8|92)/.test(String(code))) return 0.30;
+  return 0.10;
+}
+/* 第 i 根是不是涨停（收盘价 ≥ 前收 × (1+涨跌幅限制) × 0.998）
+ * 日K 是前复权，涨跌幅比例不变，用比例判断即可。 */
+function s4IsLimitUp(bars, i, code, name){
+  if(i <= 0 || i >= bars.length) return false;
+  const pc = Number(bars[i-1][2]) || 0;
+  const c  = Number(bars[i][2]) || 0;
+  if(!(pc > 0) || !(c > 0)) return false;
+  return c >= pc * (1 + s4LimitRatio(code, name)) * 0.998;
+}
+/* 截到基准日 T（盘中日K 会带今天那根半截的，不能算进 T 的历史） */
+function s4Cut(bars, T){
+  if(!Array.isArray(bars) || !bars.length) return [];
+  const out = [];
+  for(let i = 0; i < bars.length; i++){
+    if(s4BarDay(bars[i]) <= T) out.push(bars[i]);
+    else break;
+  }
+  return out;
+}
+
+/* ---- 基准日 T ---- */
+function s4BaseYmd(){
+  if(!(ZT_HIST && ZT_HIST.ok && ZT_HIST.dates && ZT_HIST.dates.length)) return '';
+  const ds = ZT_HIST.dates.map(d => String(d).replace(/\D/g, ''));
+  const today = todayStr().replace(/-/g, '');
+  const ph = sessionPhase();
+  /* 盘中 / 竞价：最新交易日是今天但还没收盘 → 选股基准用上一交易日 */
+  const live = (ph === 'open' || ph === 'noon' || ph === 'auction');
+  if(ds[0] === today && live && ds[1]) return ds[1];
+  return ds[0];
+}
+
+/* ---- 数据拉取（都带缓存） ---- */
+async function s4Zt(kind, ymd){
+  const key = kind + ':' + ymd;
+  if(S4.pools[key]) return S4.pools[key];
+  let rows = [];
+  try{
+    const p = await AlphaData.ztPool(kind, ymd);
+    rows = (p && p.rows) || [];
+  }catch(e){ rows = []; }
+  S4.pools[key] = rows;
+  return rows;
+}
+
+async function s4FetchK(codes){
+  const todo = [];
+  (codes || []).forEach(c=>{
+    const code = String(c || '').replace(/\D/g, '').slice(-6);
+    if(!code || S4.bars[code] || S4.fail.has(code) || todo.indexOf(code) >= 0) return;
+    todo.push(code);
+  });
+  for(let i = 0; i < todo.length; i += 80){
+    const part = todo.slice(i, i + 80);
+    let pack = null;
+    try{ pack = await AlphaData.kline(part, 90); }catch(e){ pack = null; }
+    const got = pack || {};
+    part.forEach(c=>{
+      const bars = got[c];
+      if(Array.isArray(bars) && bars.length) S4.bars[c] = bars;
+      else S4.fail.add(c);
+    });
+  }
+}
+
+function s4UnivByCode(){
+  const by = {};
+  UNIVERSE.forEach(s=>{ by[s.code] = s; });
+  return by;
+}
+
+/* ============ 模式一：一进二 ============ */
+async function s4Yje(T, ymd){
+  const zt = await s4Zt('zt', ymd);
+  if(!zt.length) return [];
+  const cand = zt.filter(r => r.code && !s4Growth(r.code) && !/^(4|8|9)/.test(r.code) && !s4BadName(r.name));
+  if(!cand.length) return [];
+  await s4FetchK(cand.map(r => r.code));
+  const rows = [];
+  cand.forEach(r=>{
+    const code = r.code;
+    const bars = s4Cut(S4.bars[code], T);
+    const len = bars.length;
+    if(len < 2) return;
+    /* 严格首板：T 之前 5 日无涨停，且前 5 日累计涨幅 ≤ 20% */
+    if(len >= 6){
+      let prior = 0;
+      for(let i = len-6; i <= len-2; i++){
+        if(s4IsLimitUp(bars, i, code, r.name)) prior++;
+      }
+      if(prior > 0) return;
+      const c0 = Number(bars[len-6][2]) || 0;
+      const c1 = Number(bars[len-2][2]) || 0;
+      if(c0 > 0 && (c1 / c0 - 1) > 0.20) return;
+    }
+    /* 评分（calculate_yje_score）：量能分 + 底部首板分；封板质量要分钟线，这里没有 */
+    let score = 0;
+    const vol = i => Number(bars[i][5]) || 0;
+    if(len >= 2 && vol(len-1) > 0){
+      const vr = vol(len-2) / vol(len-1);
+      if(vr < 0.3) score += 20;
+      else if(vr < 0.5) score += 15;
+      else if(vr < 1.0) score += 5;
+    }
+    if(len >= 21){
+      const c0 = Number(bars[len-21][2]) || 0;
+      const c1 = Number(bars[len-1][2]) || 0;
+      if(c0 > 0){
+        const dec = (c1 / c0 - 1) * 100;
+        if(dec < -10) score += 15;
+        else if(dec < -5) score += 8;
+        else if(dec < 0) score += 3;
+      }
+    }
+    rows.push({ code, name: r.name, chg: Number(r.chg) || 0, score, tag: '一进二' });
+  });
+  rows.sort((a, b) => (b.score - a.score) || (b.chg - a.chg));
+  return rows.slice(0, S4_CAP);
+}
+
+/* ============ 模式二：弱转强 ============ */
+async function s4Rzq(T, ymd){
+  const zb = await s4Zt('zb', ymd);
+  if(!zb.length) return [];
+  const cand = zb.filter(r => r.code && !s4Growth(r.code) && !/^(4|8|9)/.test(r.code) && !s4BadName(r.name));
+  if(!cand.length) return [];
+  await s4FetchK(cand.map(r => r.code));
+  const univ = s4UnivByCode();
+  const pass = [];
+  cand.forEach(r=>{
+    const code = r.code;
+    const bars = s4Cut(S4.bars[code], T);
+    const len = bars.length;
+    if(len < 11) return;
+    /* 前 1~2 日涨停过的不算弱转强 */
+    if(s4IsLimitUp(bars, len-2, code, r.name) || s4IsLimitUp(bars, len-3, code, r.name)) return;
+    /* 上涨无量过滤：炸板日量 ≤ 前 20 日最大量 × 0.9，或 ≤ 60 日高点区均量 × 0.8 → 剔除 */
+    const vol = i => Number(bars[i][5]) || 0;
+    const yv = vol(len-1);
+    if(len >= 21){
+      let max20 = 0;
+      for(let i = len-21; i <= len-2; i++) max20 = Math.max(max20, vol(i));
+      if(max20 > 0 && yv <= max20 * 0.9) return;
+    }
+    if(len >= 10){
+      const s0 = Math.max(0, len-61);
+      let hi = s0;
+      for(let i = s0; i < len; i++){
+        if((Number(bars[i][3]) || 0) > (Number(bars[hi][3]) || 0)) hi = i;
+      }
+      const a = Math.max(s0, hi-2), b = Math.min(len-1, hi+2);
+      let sum = 0, n = 0;
+      for(let i = a; i <= b; i++){ sum += vol(i); n++; }
+      const avg = n ? sum / n : 0;
+      if(avg > 0 && yv <= avg * 0.8) return;
+    }
+    const cap = Number((univ[code] && univ[code].floatCap) || r.floatCap) || 0;
+    /* 5 日平均换手（炸板日之前 5 天），超过 30 只时按它从低到高取 30 */
+    let toSum = 0, toN = 0;
+    if(cap > 0){
+      for(let i = len-6; i <= len-2; i++){
+        if(i < 0) continue;
+        toSum += (Number(bars[i][5]) || 0) * 100 * (Number(bars[i][2]) || 0) / (cap * 1e8);
+        toN++;
+      }
+    }
+    pass.push({ r, bars, len, cap, avgTo: toN ? toSum / toN : 999 });
+  });
+  if(!pass.length) return [];
+  if(pass.length > 30){
+    pass.sort((a, b) => a.avgTo - b.avgTo);
+    pass.length = 30;
+  }
+  const rows = [];
+  pass.forEach(it=>{
+    const { r, bars, len, cap } = it;
+    const code = r.code;
+    const close = i => Number(bars[i][2]) || 0;
+    const last = close(len-1);
+    let ma5 = 0, n5 = Math.min(5, len);
+    for(let i = len-n5; i < len; i++) ma5 += close(i);
+    ma5 /= n5;
+    let ma10 = 0, n10 = Math.min(10, len);
+    for(let i = len-n10; i < len; i++) ma10 += close(i);
+    ma10 /= n10;
+    let prevLU = 0;
+    for(let i = len-6; i <= len-2; i++){
+      if(s4IsLimitUp(bars, i, code, r.name)) prevLU++;
+    }
+    const dist5 = ma5 > 0 ? Math.abs(last - ma5) / ma5 : 1;
+    /* 前 5 日涨停 1~3 次，或离 5 日线 ≤ 10% */
+    if(!((prevLU >= 1 && prevLU <= 3) || dist5 <= 0.1)) return;
+    if(!(last > ma10)) return;
+    const c6 = close(len-6);
+    if(!(c6 > 0) || (last - c6) / c6 > 0.50) return;
+    /* 炸板日收阳 */
+    const op = Number(bars[len-1][1]) || 0;
+    if(!(last > op)) return;
+    /* 炸板日成交额 1 亿 ~ 60 亿 */
+    const money = s4Money(bars[len-1]);
+    if(money < 1e8 || money > 60e8) return;
+    /* 流通市值 ≤ 1500 亿（原策略另有总市值 ≥ 30 亿，app 没有总市值字段，略） */
+    if(cap > 0 && cap > 1500) return;
+    rows.push({ code, name: r.name, chg: Number(r.chg) || 0, score: Number(r.chg) || 0, tag: '弱转强' });
+  });
+  return rows.slice(0, S4_CAP);
+}
+
+/* ============ 模式三：主动弱转强（ZRZQ） ============ */
+async function s4Zr(T){
+  const ds = (ZT_HIST && ZT_HIST.ok && ZT_HIST.dates)
+    ? ZT_HIST.dates.map(d => String(d).replace(/\D/g, '')) : [];
+  const idx = ds.indexOf(T);
+  if(idx < 0) return [];
+  /* 首板日在 T-3 ~ T-9（整理 2~8 天） */
+  const days = [];
+  for(let k = idx + 3; k <= idx + 9 && k < ds.length; k++) days.push(ds[k]);
+  if(!days.length) return [];
+  const packs = await Promise.all(days.map(d => s4Zt('zt', d)));
+  const cand = [];
+  const seen = new Set();
+  packs.forEach(rows=>{
+    (rows || []).forEach(r=>{
+      if(!r.code || seen.has(r.code)) return;
+      if(/^(4|8|9)/.test(r.code) || s4BadName(r.name)) return;
+      seen.add(r.code);
+      cand.push(r);
+    });
+  });
+  if(!cand.length) return [];
+  await s4FetchK(cand.map(r => r.code));
+  const univ = s4UnivByCode();
+  const pass = [];
+  cand.forEach(r=>{
+    const code = r.code;
+    const bars = s4Cut(S4.bars[code], T);
+    const len = bars.length;
+    if(len < 11) return;
+    if(s4IsLimitUp(bars, len-1, code, r.name)) return;     /* 昨日还涨停就不是整理 */
+    const ratio = s4LimitRatio(code, r.name);
+    /* 找最近一次「非一字首板」 */
+    let fi = -1;
+    for(let i = len-2; i >= 1; i--){
+      if(!s4IsLimitUp(bars, i, code, r.name)) continue;
+      const pc = Number(bars[i-1][2]) || 0;
+      const op = Number(bars[i][1]) || 0;
+      if(pc > 0 && op >= pc * (1 + ratio) * 0.998) continue;   /* 一字板不算 */
+      if(s4IsLimitUp(bars, i-1, code, r.name)) continue;       /* 前一天也涨停不算首板 */
+      const cd = (len-1) - i - 1;
+      if(cd < 2 || cd > 8) continue;
+      fi = i;
+      break;
+    }
+    if(fi < 0) return;
+    const close = i => Number(bars[i][2]) || 0;
+    const last = close(len-1);
+    /* 近 10 日涨幅 < 30% */
+    const c10 = close(len-11);
+    if(!(c10 > 0) || (last - c10) / c10 >= 0.30) return;
+    const cap = Number((univ[code] && univ[code].floatCap) || r.floatCap) || 0;
+    if(!(cap > 0)) return;
+    /* 昨日换手 2% ~ 20% */
+    const to = (Number(bars[len-1][5]) || 0) * 100 * last / (cap * 1e8);
+    if(!(to >= 0.02 && to <= 0.20)) return;
+    /* 首板日成交额 ≥ 1 亿 */
+    if(s4Money(bars[fi]) < 1e8) return;
+    /* 离 5 日线 ≤ 5% */
+    let ma5 = 0;
+    for(let i = len-5; i < len; i++) ma5 += close(i);
+    ma5 /= 5;
+    if(!(ma5 > 0)) return;
+    if(Math.abs(last - ma5) / ma5 >= 0.05) return;
+    /* 缩量：昨日量 / 首板日量 < 0.70 */
+    const fvol = Number(bars[fi][5]) || 0;
+    const vT = Number(bars[len-1][5]) || 0;
+    if(!(fvol > 0)) return;
+    if(vT / fvol >= 0.70) return;
+    /* 平台整理：首板次日到 T，不破首板价 85%、不超 110%、区间振幅 ≤ 15% */
+    if(len - 1 - fi < 2) return;
+    const fp = close(fi);
+    if(!(fp > 0)) return;
+    let hi = -Infinity, lo = Infinity;
+    for(let i = fi+1; i <= len-1; i++){
+      hi = Math.max(hi, Number(bars[i][3]) || 0);
+      lo = Math.min(lo, Number(bars[i][4]) || 0);
+    }
+    if(lo < fp * 0.85 || hi > fp * 1.10) return;
+    if((hi - lo) / fp > 0.15) return;
+    let toSum = 0;
+    for(let i = len-6; i <= len-2; i++){
+      toSum += (Number(bars[i][5]) || 0) * 100 * close(i) / (cap * 1e8);
+    }
+    pass.push({ code, name: r.name, chg: Number(r.chg) || 0, avgTo: toSum / 5, cd: len - 1 - fi - 1 });
+  });
+  if(!pass.length) return [];
+  if(pass.length > 30){
+    pass.sort((a, b) => a.avgTo - b.avgTo);
+    pass.length = 30;
+  }
+  return pass.slice(0, S4_CAP).map(x => ({ code: x.code, name: x.name, chg: x.chg, score: x.cd, tag: '主弱转强' }));
+}
+
+/* ============ 模式四：首板 ============ */
+function s4SbScore(s, bars){
+  const len = bars.length;
+  const chg = Number(s.chg) || 0;
+  let sc = 0;
+  /* 涨幅分（理想 4.5% 附近） */
+  if(chg >= 2 && chg <= 7) sc += 12 - Math.abs(chg - 4.5) * 1.5;
+  else sc += Math.max(0, 6 - Math.abs(chg - 4.5));
+  /* 量比分（理想 2.25 附近） */
+  const vr = Number(s.volRatio) || 0;
+  if(vr >= 1.5 && vr <= 3) sc += 10 - Math.abs(vr - 2.25) * 2;
+  else sc += Math.max(0, 5 - Math.abs(vr - 2.25) * 1.5);
+  /* 实体分（收盘在当日区间的位置） */
+  const close = Number(bars[len-1][2]) || 0;
+  const high = Number(bars[len-1][3]) || 0;
+  const low = Number(bars[len-1][4]) || 0;
+  if(close > low && high > low) sc += (close - low) / (high - low) * 8;
+  else sc += 4;
+  /* 均线分（离 5 日线越近越好，5 日线向上加分） */
+  let ma5 = 0, ma5p = 0;
+  for(let k = len-5; k < len; k++) ma5 += Number(bars[k][2]) || 0;
+  ma5 /= 5;
+  if(len >= 6){
+    for(let k = len-6; k < len-1; k++) ma5p += Number(bars[k][2]) || 0;
+    ma5p /= 5;
+  } else ma5p = ma5;
+  const slope = ma5p > 0 ? (ma5 - ma5p) / ma5p : 0;
+  const dist = ma5 > 0 ? Math.abs(close / ma5 - 1) * 100 : 0;
+  sc += Math.max(0, 5 - dist * 0.5) + Math.max(0, Math.min(2, slope * 20));
+  return Math.round(sc * 10) / 10;
+}
+
+async function s4Sb(T){
+  if(!UNIVERSE.length) return [];
+  /* 先用实时快照粗筛（贵的是日K，先砍到几十到一两百只） */
+  const cand = [];
+  UNIVERSE.forEach(s=>{
+    const code = String(s.code || '');
+    if(!/^\d{6}$/.test(code)) return;
+    if(/^(300|301|688|689|4|8|9)/.test(code)) return;   /* 创业板 / 科创 / 北交不进首板 */
+    if(s4BadName(s.name)) return;
+    if(!(Number(s.price) > 0)) return;
+    const chg = Number(s.chg);
+    if(!(chg >= 2 && chg <= 9)) return;
+    if(!hasVR(s) || !(Number(s.volRatio) > 1.5)) return;
+    const cap = Number(s.floatCap);
+    if(!(cap >= 50 && cap <= 1500)) return;
+    if(!(s.pe !== null && s.pe !== undefined && Number(s.pe) > 0)) return;
+    if(Number(s.ztDays) >= 1) return;
+    cand.push(s);
+  });
+  if(!cand.length) return [];
+  await s4FetchK(cand.map(s => s.code));
+  const rows = [];
+  cand.forEach(s=>{
+    const code = s.code;
+    const bars = s4Cut(S4.bars[code], T);
+    const len = bars.length;
+    if(len < 60) return;                       /* 原策略要 60 日均额 */
+    /* 近 10 日无涨停 */
+    for(let i = Math.max(1, len-10); i <= len-1; i++){
+      if(s4IsLimitUp(bars, i, code, s.name)) return;
+    }
+    /* 昨日振幅 > 2% */
+    const pc = Number(bars[len-2][2]) || 0;
+    const yh = Number(bars[len-1][3]) || 0;
+    const yl = Number(bars[len-1][4]) || 0;
+    if(!(pc > 0) || (yh - yl) / pc * 100 <= 2) return;
+    /* 现价站上 5 日线 */
+    const ma5 = maAt(bars, 5, Number(s.price));
+    if(!(ma5 > 0) || Number(s.price) < ma5 * 0.98) return;
+    /* 近 4 日至少 2 天放量（当日量 / 前一日 5 日均量 > 1.3） */
+    let hiVolDays = 0;
+    for(let i = len-4; i <= len-1; i++){
+      if(i < 5) continue;
+      const v = Number(bars[i][5]) || 0;
+      let sum = 0;
+      for(let k = i-5; k <= i-1; k++) sum += Number(bars[k][5]) || 0;
+      const avg5 = sum / 5;
+      if(avg5 > 0 && v / avg5 > 1.3) hiVolDays++;
+    }
+    if(hiVolDays < 2) return;
+    /* MA20 走平或向上 */
+    let ma20 = 0, ma20p = 0;
+    for(let k = len-20; k < len; k++) ma20 += Number(bars[k][2]) || 0;
+    ma20 /= 20;
+    if(len >= 21){
+      for(let k = len-21; k < len-1; k++) ma20p += Number(bars[k][2]) || 0;
+      ma20p /= 20;
+    } else ma20p = ma20;
+    if(!(ma20 >= ma20p)) return;
+    /* 5 日均量 > 10 日均量（比较均值，别拿 5 日之和跟 10 日之和比） */
+    let v5 = 0, v10 = 0;
+    for(let k = len-5; k < len; k++) v5 += Number(bars[k][5]) || 0;
+    for(let k = len-10; k < len; k++) v10 += Number(bars[k][5]) || 0;
+    if(!(v5 * 2 > v10)) return;
+    /* 60 日日均成交额 ≥ 1 亿 */
+    let m60 = 0;
+    for(let k = len-60; k < len; k++) m60 += s4Money(bars[k]);
+    if(m60 / 60 < 1e8) return;
+    const score = s4SbScore(s, bars);
+    if(score <= 20) return;
+    rows.push({ code, name: s.name, chg: Number(s.chg) || 0, score, tag: '首板' });
+  });
+  rows.sort((a, b) => (b.score - a.score) || (b.chg - a.chg));
+  return rows.slice(0, S4_CAP);
+}
+
+/* ---- 列表映射：代码 → 当前行情（涨幅跟着实时走） ---- */
+function s4Members(kw){
+  if(!S4.rows.length) return [];
+  const by = s4UnivByCode();
+  const out = [];
+  S4.rows.forEach(r=>{
+    const s = by[r.code];
+    const base = s || { code: r.code, name: r.name, chg: null, turnover: null, ztBoard: 0 };
+    const nm = nameFix(base.code, base.name);
+    if(kw && !(base.code.includes(kw) || String(nm).toLowerCase().includes(kw))) return;
+    const chg = (base.chg === null || base.chg === undefined)
+      ? (r.chg === null || r.chg === undefined ? null : r.chg) : base.chg;
+    out.push(Object.assign({}, base, { chg: chg, tag: r.tag, s4Score: r.score }));
+  });
+  return out;
+}
+
+function resetS4(){
+  S4.gen++;
+  S4.ready = false; S4.busy = false; S4.at = 0; S4.day = '';
+  S4.rows = []; S4.note = ''; S4.msg = ''; S4.step = '';
+  S4.bars = {}; S4.fail = new Set(); S4.pools = {}; S4.seen = new Set();
+}
+
+async function ensureS4(force){
+  if(S4.busy) return;
+  if(!UNIVERSE.length) return;
+  if(!(ZT_HIST && ZT_HIST.ok)) return;
+  const T = s4BaseYmd();
+  if(!T) return;
+  if(S4.day !== T){
+    S4.bars = {}; S4.fail = new Set(); S4.pools = {}; S4.rows = []; S4.seen = new Set();
+    S4.ready = false; S4.day = T; S4.at = 0;
+  }
+  if(S4.ready && !force && Date.now() - S4.at < S4_TTL) return;
+  const gen = S4.gen;
+  S4.busy = true;
+  S4.msg = '';
+  S4.rows = [];
+  S4.seen = new Set();
+  S4.note = '按 ' + T.slice(4, 6) + '-' + T.slice(6, 8) + ' 收盘选股';
+  const steps = [
+    ['一进二', () => s4Yje(T, T)],
+    ['弱转强', () => s4Rzq(T, T)],
+    ['主弱转强', () => s4Zr(T)],
+    ['首板', () => s4Sb(T)]
+  ];
+  try{
+    for(const [name, fn] of steps){
+      if(gen !== S4.gen) return;
+      S4.step = name;
+      renderPools();
+      let arr = [];
+      try{ arr = (await fn()) || []; }catch(e){ arr = []; }
+      if(gen !== S4.gen) return;
+      (arr || []).forEach(x=>{
+        if(!x || !x.code || S4.seen.has(x.code)) return;
+        S4.seen.add(x.code);
+        S4.rows.push(x);
+      });
+      renderPools();
+    }
+    if(!S4.rows.length) S4.msg = '四个模式今天都没有选出票';
+    S4.ready = true;
+    S4.at = Date.now();
+  }catch(e){
+    S4.msg = '四模式选股没算出来：' + String((e && e.message) || e);
+    S4.ready = true;
+    S4.at = Date.now();
+  }finally{
+    if(gen === S4.gen){
+      S4.busy = false;
+      S4.step = '';
+    }
+  }
+  if(gen !== S4.gen) return;
+  renderPools();
+  histAfterRefresh();
+}
+
 /* ================= 策略⑤ B+2 ================= */
 const B2 = { bars:{}, fail:new Set(), busy:false, ready:false };
 const B2_SIZE = 30;
@@ -16457,7 +16981,7 @@ function nameFix(code, name){
 }
 
 function poolMembers(){
-  const out = { 1:[], 2:[], 3:[], 4:[], 5:[], 6:[] };
+  const out = { 1:[], 2:[], 3:[], 4:[], 5:[], 6:[], 7:[] };
   const kw = (state.kw || '').trim().toLowerCase();
   UNIVERSE.forEach(s=>{
     const v = s.ztLast;
@@ -16473,6 +16997,7 @@ function poolMembers(){
   }));
   out[5] = b2Members(kw);
   out[6] = b1Members(kw);
+  out[7] = s4Members(kw);
   return out;
 }
 
@@ -16529,6 +17054,16 @@ function renderPools(){
   if(!UNIVERSE.length) b1Empty = '还没有行情数据，先在上方选数据源加载';
   else if(B1.ready) b1Empty = '今天没有满足条件的票';
   html += poolColHtml(B1_ITEM, b1Arr, b1Empty, ztTail);
+
+  /* 四模式：插在 B+1 右边、B+2 左边（B+2 左边那一列） */
+  if(!S4.busy && UNIVERSE.length) ensureS4();
+  let s4Arr = g[7] || [];
+  let s4Empty = '正在算四模式选股…';
+  if(!UNIVERSE.length) s4Empty = '还没有行情数据，先在上方选数据源加载';
+  else if(!(ZT_HIST && ZT_HIST.ok)) s4Empty = '正在拉涨停历史，到了自动算…';
+  else if(S4.ready) s4Empty = S4.msg || '今天没有满足条件的票';
+  else if(S4.step) s4Empty = '正在算四模式选股：' + S4.step + '…';
+  html += poolColHtml(S4_ITEM, s4Arr, s4Empty, x => x.tag || '', S4.note);
 
   /* ⑤ B+2 不依赖涨停历史，自己算、自己出，不受前四列影响。
    * 算不出来（盘前没成交额 / 均线还没铺完）就拿最近一期存档顶上 ——
@@ -16767,7 +17302,7 @@ function histLoad(){
       date: p.date,
       /* 6 是 B+1。这里原来只搬 1-5，B+1 的历史每一天都会被丢掉，
        * 于是搜索永远搜不到 B+1 进过的票（存档里有、读出来就没了）。 */
-      pools: { 1:p.pools[1]||[], 2:p.pools[2]||[], 3:p.pools[3]||[], 4:p.pools[4]||[], 5:p.pools[5]||[], 6:p.pools[6]||[] },
+      pools: { 1:p.pools[1]||[], 2:p.pools[2]||[], 3:p.pools[3]||[], 4:p.pools[4]||[], 5:p.pools[5]||[], 6:p.pools[6]||[], 7:p.pools[7]||[] },
       miss: p.miss || 0,
       at: p.at || 0
     })).sort((a,b)=> a.date < b.date ? -1 : (a.date > b.date ? 1 : 0)).slice(-HIST_MAX);
@@ -16857,6 +17392,7 @@ function histSnapshot(){
    * 不写进存档就永远只搜得到 1-5。它跟 B+2 一样依赖额外数据（热点板块 + 快照市值），
    * 没算出来同样别拿空的覆盖。 */
   if(B1.ready) keys = keys.concat([6]);
+  if(S4.ready) keys = keys.concat([7]);
   const total = keys.reduce((a,k)=>a + (g[k]||[]).length, 0);
   if(!total) return false;
 
@@ -16877,6 +17413,10 @@ function histSnapshot(){
    * 搜索再也搜不到。留旧的。 */
   else if((!(pools[6] && pools[6].length)) && old && old.pools && old.pools[6] && old.pools[6].length){
     pools[6] = old.pools[6];
+  }
+  if(keys.indexOf(7) < 0 && old && old.pools && old.pools[7]) pools[7] = old.pools[7];
+  else if((!(pools[7] && pools[7].length)) && old && old.pools && old.pools[7] && old.pools[7].length){
+    pools[7] = old.pools[7];
   }
 
   const sig = date + '|' + keys.map(k=>(pools[k]||[]).map(x=>x.code+':'+x.chg).join(',')).join('|');
@@ -19031,6 +19571,7 @@ async function applySource(cfg, silent){
     state.loadedAt = new Date();
     resetZtHist();   /* 换了源 / 换了日期，之前的涨停轨迹不能接着用 */
     resetB2();       /* 均线同理：换了源，前 30 名和日K都要重算 */
+    resetS4();       /* 四模式同理：涨停池 / 日K / 结果全部作废 */
     /* 盘前：快照里只有昨收，没有涨跌幅。先定下来，量比要用它选口径 */
     state.preOpen = !!(rows[0] && rows[0].preOpen);
     /* 量比：三家数据源都不给，以前填常数 1 导致「量比 > 1.5」永远 0 只。
@@ -19916,7 +20457,7 @@ function guideInit(){
 }
 
 /* ---------- 启动页 ---------- */
-const APP_VER = '1.6.6';            /* 版本号只写这一处：启动页和「关于」都从这里取 */
+const APP_VER = '1.6.7';            /* 版本号只写这一处：启动页和「关于」都从这里取 */
 
 /* 安卓壳（见 android/）在 UA 尾巴上挂了 AlphaAndroid/1.0，
  * iOS 壳（见 ios/）挂 AlphaIOS/1.0。手机上有几处要跟桌面分开：
@@ -19939,7 +20480,7 @@ const IS_PHONE = IS_APP ||
  * 效果：1.5.13 的截止日已过、1.5.14 也快到，所以「比我低两个版本」自然打不开。 */
 /* 发过的版本，按时间顺序往后加。只在这里加一行，门槛就不用自己算：
  * 「低两个版本打不开」= MIN_VER 取 APP_VER 往前数第二个。 */
-const VER_ORDER = ['1.5.13', '1.5.14', '1.5.15', '1.5.16', '1.5.17', '1.5.18', '1.5.19', '1.5.20', '1.5.21', '1.5.22', '1.5.23', '1.5.24', '1.5.25', '1.5.26', '1.5.27', '1.5.28', '1.5.29', '1.5.30', '1.5.31', '1.5.32', '1.5.33', '1.5.34', '1.5.35', '1.5.36', '1.5.37', '1.5.38', '1.5.39', '1.5.40', '1.5.41', '1.5.42', '1.5.43', '1.5.44', '1.5.45', '1.5.46', '1.5.47', '1.5.48', '1.5.49', '1.5.50', '1.5.51', '1.5.52', '1.5.53', '1.5.54', '1.5.55', '1.5.56', '1.5.57', '1.5.58', '1.5.59', '1.5.60', '1.5.61', '1.5.62', '1.5.63', '1.5.64', '1.5.65', '1.5.66', '1.5.67', '1.5.68', '1.5.69', '1.5.70', '1.5.71', '1.5.72', '1.5.73', '1.5.74', '1.5.75', '1.5.76', '1.5.77', '1.5.78', '1.5.79', '1.5.80', '1.5.81', '1.5.82', '1.5.83', '1.5.84', '1.5.85', '1.5.86', '1.5.87', '1.5.88', '1.5.89', '1.5.90', '1.5.91', '1.5.92', '1.5.93', '1.5.94', '1.5.95', '1.5.96', '1.5.97', '1.5.98', '1.5.99', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.6.4', '1.6.5', '1.6.6'];
+const VER_ORDER = ['1.5.13', '1.5.14', '1.5.15', '1.5.16', '1.5.17', '1.5.18', '1.5.19', '1.5.20', '1.5.21', '1.5.22', '1.5.23', '1.5.24', '1.5.25', '1.5.26', '1.5.27', '1.5.28', '1.5.29', '1.5.30', '1.5.31', '1.5.32', '1.5.33', '1.5.34', '1.5.35', '1.5.36', '1.5.37', '1.5.38', '1.5.39', '1.5.40', '1.5.41', '1.5.42', '1.5.43', '1.5.44', '1.5.45', '1.5.46', '1.5.47', '1.5.48', '1.5.49', '1.5.50', '1.5.51', '1.5.52', '1.5.53', '1.5.54', '1.5.55', '1.5.56', '1.5.57', '1.5.58', '1.5.59', '1.5.60', '1.5.61', '1.5.62', '1.5.63', '1.5.64', '1.5.65', '1.5.66', '1.5.67', '1.5.68', '1.5.69', '1.5.70', '1.5.71', '1.5.72', '1.5.73', '1.5.74', '1.5.75', '1.5.76', '1.5.77', '1.5.78', '1.5.79', '1.5.80', '1.5.81', '1.5.82', '1.5.83', '1.5.84', '1.5.85', '1.5.86', '1.5.87', '1.5.88', '1.5.89', '1.5.90', '1.5.91', '1.5.92', '1.5.93', '1.5.94', '1.5.95', '1.5.96', '1.5.97', '1.5.98', '1.5.99', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.6.4', '1.6.5', '1.6.6', '1.6.7'];
 const VER_TTL = {
   '1.5.13': '2026-10-31',
   '1.5.14': '2026-12-31',
@@ -20036,7 +20577,8 @@ const VER_TTL = {
   '1.6.3': '2027-03-15',
   '1.6.4': '2027-03-15',
   '1.6.5': '2027-03-15',
-  '1.6.6': '2027-03-15'     /* 远端版本策略：A 版启动问一次 GitHub 上的 version.json，低于 min 直接锁死；拿不到一律放行 */
+  '1.6.6': '2027-03-15',
+  '1.6.7': '2027-03-15'     /* 远端版本策略：A 版启动问一次 GitHub 上的 version.json，低于 min 直接锁死；拿不到一律放行 */
 };
 /* 低两个版本：自动从 VER_ORDER 里往前数两位，忘了手动改也不会漏。
  * 表里查不到当前版本时，退回「补丁号 - 2」。 */
