@@ -9,6 +9,7 @@ package com.shenxiandao.alpha;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -22,6 +23,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -49,6 +51,10 @@ public class MainActivity extends Activity {
     /* 后台线程回来时 Activity 可能已经销毁（配置变更 / 系统回收），
      * 这时候 web 已经被置空，直接 loadUrl 会 NPE 崩掉 —— 上一版就这么崩过。 */
     private volatile boolean alive = true;
+    /* 页面 <input type="file"> 的回调：系统文件选择器返回后要把结果交回去，
+     * 不交的话 WebView 会一直挂在那次选择上，后面再点都没反应。 */
+    private ValueCallback<Uri[]> filePathCallback;
+    private static final int REQ_FILE_CHOOSER = 1001;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -113,7 +119,9 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);   /* 片头要自动播 */
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
+        /* 文件选择器（系统 DocumentsUI）交回来的是 content:// Uri，WebView 要读它就得允许
+         * content 访问；页面仍然只加载本地 127.0.0.1，不会被外站利用。 */
+        s.setAllowContentAccess(true);
         if (Build.VERSION.SDK_INT >= 21) {
             s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         }
@@ -150,6 +158,48 @@ public class MainActivity extends Activity {
             public boolean onConsoleMessage(ConsoleMessage m) {
                 Logx.i("js " + m.message() + " @" + m.lineNumber());
                 return true;
+            }
+
+            /* 页面里点「选择文件」（<input type="file">）走这里。
+             * WebView 默认不处理文件选择 —— 不接这一步，点了就是「没反应」。
+             * 这里调系统文件选择器（Storage Access Framework，ACTION_OPEN_DOCUMENT）：
+             * 界面和微信「从手机选择文件」是同一个（最近文件 / 下载 / 文档 / 手机存储），
+             * 走系统授权，不需要申请任何存储权限，Android 8~15 都通用。
+             * 参照 GitHub 上 faisalvv/FileUploader 的 onShowFileChooser 写法，
+             * 改成 SAF 单一路径（不用老的 GET_CONTENT，也省掉相机/相册分支）。 */
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                             FileChooserParams params) {
+                if (filePathCallback != null) {
+                    filePathCallback.onReceiveValue(null);
+                    filePathCallback = null;
+                }
+                filePathCallback = callback;
+                try {
+                    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    /* 类型不过滤：.py 在不少机型上 MIME 认不出来，按类型滤反而选不到；
+                     * 页面自己会按扩展名 / 内容判断文件类型。 */
+                    intent.setType("*/*");
+                    if (params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    }
+                    startActivityForResult(intent, REQ_FILE_CHOOSER);
+                    return true;
+                } catch (Exception e) {
+                    /* 个别定制 ROM 没有 DocumentsUI：退回老式 GET_CONTENT */
+                    try {
+                        Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+                        fallback.addCategory(Intent.CATEGORY_OPENABLE);
+                        fallback.setType("*/*");
+                        startActivityForResult(Intent.createChooser(fallback, "选择策略文件"), REQ_FILE_CHOOSER);
+                        return true;
+                    } catch (Exception e2) {
+                        filePathCallback = null;
+                        Toast.makeText(MainActivity.this, "打不开文件选择器", Toast.LENGTH_SHORT).show();
+                        return false;
+                    }
+                }
             }
         });
 
@@ -215,6 +265,32 @@ public class MainActivity extends Activity {
         return box;
     }
 
+    /* 系统文件选择器选完回到这里：把选中的 Uri 交回给页面的 <input type="file">。
+     * 取消 / 没选任何文件也要回 null —— 不回的话 WebView 会一直等着这次选择。 */
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_FILE_CHOOSER) {
+            if (filePathCallback != null) {
+                Uri[] result = null;
+                if (resultCode == RESULT_OK && data != null) {
+                    ClipData clip = data.getClipData();
+                    if (clip != null && clip.getItemCount() > 0) {
+                        result = new Uri[clip.getItemCount()];
+                        for (int i = 0; i < clip.getItemCount(); i++) {
+                            result[i] = clip.getItemAt(i).getUri();
+                        }
+                    } else if (data.getData() != null) {
+                        result = new Uri[]{ data.getData() };
+                    }
+                }
+                filePathCallback.onReceiveValue(result);
+                filePathCallback = null;
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
@@ -258,6 +334,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         alive = false;
+        if (filePathCallback != null) {
+            try { filePathCallback.onReceiveValue(null); } catch (Exception e) { /* 忽略 */ }
+            filePathCallback = null;
+        }
         if (server != null) {
             server.stop();
             server = null;
