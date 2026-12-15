@@ -1,7 +1,7 @@
 {
-  "latest": "1.6.6",
-  "min": "1.6.6",
+  "latest": "1.6.8",
+  "min": "1.6.8",
   "url": "https://github.com/huangJUN6666/0-1/releases/latest",
-  "note": "版本清单改为直连 GitHub 官方 API，绕开所有镜像缓存。 之前 ghfast / gh-proxy / jsDelivr 都会缓存 raw 内容，新版本发出去后它们还在返回旧版本号，旧版就以为已经是最新、拦不住。 现在第一个源走 a",
-  "pub": "2026-12-06"
+  "note": "新增策略导入入口",
+  "pub": "2026-12-15"
 }
