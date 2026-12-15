@@ -506,6 +506,42 @@ body{
   background:rgba(255,217,138,.07);border:1px solid rgba(255,217,138,.16);
   color:var(--gold-t);font-size:10.5px;line-height:1.6;
 }
+/* ---------- 导入策略：顶部按钮 + 弹窗 + 池头移除 ---------- */
+.imp-btn .imp-short{display:none}
+.imp-mask{position:fixed;inset:0;z-index:210;background:rgba(0,0,0,.58);display:flex;align-items:center;justify-content:center;padding:16px}
+.imp-dlg{width:min(560px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column;border:1px solid var(--line-2);border-radius:14px;background:var(--panel);box-shadow:0 24px 60px rgba(0,0,0,.55);overflow:hidden}
+.imp-hd{display:flex;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line)}
+.imp-hd b{font-size:15px;font-weight:650;color:var(--txt)}
+.imp-x{margin-left:auto;width:28px;height:28px;border-radius:8px;border:1px solid var(--line);background:var(--panel-2);color:var(--txt-2);font-size:17px;line-height:1;cursor:pointer}
+.imp-x:hover{background:var(--panel-3);color:var(--txt)}
+.imp-body{padding:14px 16px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
+.imp-tip{font-size:12px;line-height:1.7;color:var(--txt-3)}
+.imp-tip b{color:var(--txt-2);font-weight:600}
+.imp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.imp-pick{display:inline-flex;align-items:center;cursor:pointer}
+.imp-file{font-size:12px;color:var(--txt-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.imp-or{font-size:11px;color:var(--txt-3);text-align:center}
+.imp-ta{width:100%;min-height:96px;resize:vertical;padding:9px 10px;border-radius:9px;border:1px solid var(--line);background:var(--panel-2);color:var(--txt);font-size:12.5px;font-family:ui-monospace,Consolas,monospace;line-height:1.6}
+.imp-ta:focus,.imp-in:focus{outline:none;border-color:var(--accent)}
+.imp-in{width:100%;height:34px;padding:0 10px;border-radius:9px;border:1px solid var(--line);background:var(--panel-2);color:var(--txt);font-size:13px;font-family:inherit}
+.imp-st{font-size:12px;line-height:1.7;color:var(--txt-3);min-height:18px;white-space:pre-wrap;word-break:break-all}
+.imp-st.ok{color:var(--t-green)}
+.imp-st.err{color:var(--up-t)}
+.imp-ft{display:flex;justify-content:flex-end;gap:8px}
+.pool-del{margin-left:6px;width:20px;height:20px;padding:0;border-radius:6px;border:1px solid var(--line);background:var(--chip);color:var(--txt-3);font-size:13px;line-height:1;cursor:pointer;flex:0 0 auto}
+.pool-del:hover{color:var(--up-t);border-color:rgba(244,86,106,.5)}
+/* 导入池：池头两行 —— 第一行名称 + 移除，第二行数量 + 均涨（列窄时名称不被截断） */
+.pool-h.imp-h{flex-wrap:wrap;row-gap:2px}
+.pool-h.imp-h b{flex:1 1 calc(100% - 28px);min-width:0}
+.pool-h.imp-h .pool-del{margin-left:0}
+.pool-h.imp-h em{order:3}
+.pool-h.imp-h span{order:4}
+@media (max-width:900px){
+  .imp-btn{padding:0 8px}
+  .imp-btn .imp-long{display:none}
+  .imp-btn .imp-short{display:inline}
+  .imp-ta,.imp-in{font-size:16px}
+}
 
 /* ---------- 玄学择时 · 六爻纳甲 ---------- */
 /* 「☯ 玄学」跟「涨停后手」那排策略按钮用同一套外观：金棕色系，看着是同一组交互。
@@ -6298,6 +6334,7 @@ select.mi-in{appearance:none;-webkit-appearance:none;cursor:pointer;
     <div class="top-actions">
       <button class="btn ds-btn" id="dsBtn" title="内置 DeepSeek 网页版（用自己的账号，不消耗 API token）"><span class="dot"></span>DeepSeek</button>
       <button class="btn" id="btnGuide" title="看新手引导（怎么开始）">? 怎么用</button>
+      <button class="btn imp-btn" id="btnImpStg" title="导入策略：.py 策略（AI 翻译成选股条件）/ 规则 JSON / 股票名单"><span class="imp-long">导入策略</span><span class="imp-short">导入</span></button>
       <button class="btn" id="btnSettings"><span class="src-badge" id="srcBadge">DEMO</span> 设置</button>
       <button class="btn" id="btnSave">保存策略</button>
       <button class="btn primary" id="btnRun">执行筛选 <kbd>⌘↵</kbd></button>
@@ -6306,6 +6343,32 @@ select.mi-in{appearance:none;-webkit-appearance:none;cursor:pointer;
       <button class="btn top-xy" id="topXy" title="策略交互：六爻排盘推演下一个交易日">&#9775; 策略交互</button>
     </div>
   </header>
+
+  <!-- 导入策略弹窗：顶部「导入策略」按钮打开。三种输入：.py 策略（AI 翻成规则）、
+       规则 JSON、股票名单；导入后生成一个新的策略池列，排在分池最右边。 -->
+  <div class="imp-mask" id="impMask" hidden>
+    <div class="imp-dlg" role="dialog" aria-modal="true" aria-label="导入策略">
+      <div class="imp-hd">
+        <b>导入策略</b>
+        <button class="imp-x" id="impClose" title="关闭（Esc）">&times;</button>
+      </div>
+      <div class="imp-body">
+        <p class="imp-tip">支持三种：<b>.py 策略文件</b>（由 AI 把盘前 / 日线选股条件翻成规则，需先在「设置 → AI 设置」配好 AI）、<b>规则 JSON</b>、<b>股票名单</b>（txt / csv，每行一个代码或名称）。导入后会在分池最右边多出一列，手机上出现在池子标签栏里。</p>
+        <div class="imp-row">
+          <label class="btn sm primary imp-pick"><input type="file" id="impFile" accept=".py,.txt,.csv,.json,.js" hidden>选择文件</label>
+          <span class="imp-file" id="impFileName">还没选文件</span>
+        </div>
+        <div class="imp-or">或直接粘贴</div>
+        <textarea id="impText" class="imp-ta" placeholder="粘贴策略代码 / 规则 JSON / 股票代码清单"></textarea>
+        <input id="impName" class="imp-in" placeholder="策略名（留空自动取文件名或代码里的名字）">
+        <div class="imp-st" id="impSt"></div>
+        <div class="imp-ft">
+          <button class="btn sm" id="impCancel">取消</button>
+          <button class="btn sm primary" id="impGo">导入并生成池</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- DeepSeek 网页版：入口卡片（真正的对话窗口是独立 app 窗口，停靠在右侧）
        注意：玄学三套体系已经全部本地断卦，不再往这个窗口发排盘，它只是个聊天窗口。 -->
@@ -11221,7 +11284,7 @@ function refresh(){
    * 只补入级的（几十到几百只），一次 25 只，不占带宽也不刷屏。 */
   ensureGradeK();
   /* ⑤ B+2 要 5/10 日均线，只在分池视图下算，拉的是前 30 只的日K缓存 */
-  if(state.resMode === 'pool'){ ensureB1(); ensureB2(); ensureS4(); }
+  if(state.resMode === 'pool'){ ensureB1(); ensureB2(); ensureS4(); ensureImp(); }
   renderZtp();
   /* 模拟盘的持仓盈亏是跟着行情走的：别的页刷完一轮，这一页开着就得跟着重算 */
   try{ if(VIEW === 'paper') ppRender(); }catch(e){}
@@ -16696,6 +16759,718 @@ async function ensureS4(force){
   histAfterRefresh();
 }
 
+/* ================= 导入策略 =================
+ * 顶部「导入策略」入口：选一个文件（或直接粘贴文本）→ 生成一个新的策略池列，
+ * 排在分池最右边，手机端自动出现在池子标签栏（chip 栏）末尾。
+ *
+ * 支持三种输入：
+ *   ① 规则 JSON：{"name":"…","logic":"AND","conds":[{"f":"chg","op":">=","v":2}]}
+ *      （也认本软件导出的配置包：strategy.conds）
+ *   ② 股票名单：txt / csv，每行一个代码或名称（"002895 川恒股份" 也认）
+ *   ③ Python 策略：.py / 粘贴代码 —— 调 AI 把盘前 / 日线选股条件翻成规则 JSON
+ *
+ * 规则字段分两类：
+ *   快照字段：直接用当前行情（chg / turnover / volRatio / amount / floatCap / pe …）；
+ *   日K字段（k 开头）：按最近收盘日 T 拉日K现算（近N日涨幅、涨停数、均量、均线偏离…）。
+ * 日K走 AlphaData.kline 分批拉取（每批 80 只，3 路并发）+ 进程内缓存；换源 resetImp() 作废。
+ */
+const LS_IMP = 'alpha.import.stg';
+const IMP_TTL = 3 * 60 * 1000;     /* 三分钟重算一次（跟四模式一致） */
+const IMP_CAP = 100;               /* 一列最多显示 100 只 */
+
+const IMP_FIELDS = {
+  chg:'涨跌幅%', price:'现价', turnover:'换手率%', volRatio:'量比', amount:'成交额(亿)',
+  floatCap:'流通市值(亿)', pe:'市盈率', ma20Dev:'距MA20%', rsi:'RSI6', mainInflow:'主力净流入(亿)',
+  high20:'创20日新高', ztLast:'距最近涨停(日)', ztDays:'近4日涨停', ztBoard:'连板数',
+  secPct:'行业排名%', rs:'强于大盘%', score:'综合评分',
+  kChg5:'近5日涨幅%', kChg10:'近10日涨幅%', kChg20:'近20日涨幅%',
+  kZt5:'近5日涨停数', kZt10:'近10日涨停数', kIsZt:'T日涨停', kFirstZt:'T日首板', kZb:'T日炸板', kBoard:'连板数',
+  kVol5v10:'5日/10日均量', kVolRatio5:'T日量/前5日均量', kVolShrink:'前5日均量/T日量',
+  kMa5Dev:'距MA5%', kMa10Dev:'距MA10%', kMa20Dev:'距MA20%', kMa20Up:'MA20向上', kMa5Gt10:'MA5>MA10',
+  kAmt5:'5日均额(亿)', kAmt20:'20日均额(亿)', kAmt60:'60日均额(亿)', kAmp:'T日振幅%'
+};
+const IMP_KF = {};
+Object.keys(IMP_FIELDS).forEach(k=>{ if(k.charAt(0) === 'k') IMP_KF[k] = 1; });
+
+const IMP = {
+  list: null,      /* 策略定义数组，懒加载自 localStorage */
+  st: {},          /* id -> { ready, busy, rows, msg, step, at, gen } */
+  kb: {},          /* 日K缓存：code -> bars */
+  kfail: new Set(),
+  kday: '',
+  gen: 0
+};
+const IMP_UI = { open:false, text:'', fname:'', busy:false };
+let IMP_RT = 0;
+
+/* ---------- 持久化 ---------- */
+function impListGet(){
+  if(Array.isArray(IMP.list)) return IMP.list;
+  try{
+    const raw = localStorage.getItem(LS_IMP);
+    const arr = raw ? JSON.parse(raw) : [];
+    IMP.list = Array.isArray(arr) ? arr.filter(x=>x && x.id && x.name) : [];
+  }catch(e){ IMP.list = []; }
+  return IMP.list;
+}
+function impListSave(){
+  try{ localStorage.setItem(LS_IMP, JSON.stringify(impListGet())); }
+  catch(e){ toast('保存失败：本地存储空间不足'); }
+}
+
+/* ---------- 基准日 T（最近已收盘交易日） ---------- */
+function impBaseYmd(){
+  const t = s4BaseYmd();
+  if(t) return t;
+  const d = new Date();
+  const ph = sessionPhase(d);
+  if(ph === 'open' || ph === 'noon' || ph === 'auction') d.setDate(d.getDate() - 1);
+  while(d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() - 1);
+  return d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+}
+
+/* ---------- 日K拉取（3 路并发，每批 80 只） ---------- */
+async function impFetchK(codes, alive, onProg){
+  const todo = [];
+  (codes || []).forEach(c=>{
+    const code = String(c || '').replace(/\D/g, '').slice(-6);
+    if(!code || IMP.kb[code] || IMP.kfail.has(code) || todo.indexOf(code) >= 0) return;
+    todo.push(code);
+  });
+  if(!todo.length) return;
+  const chunks = [];
+  for(let i = 0; i < todo.length; i += 80) chunks.push(todo.slice(i, i + 80));
+  let ci = 0;
+  async function worker(){
+    while(ci < chunks.length){
+      if(alive && !alive()) return;
+      const part = chunks[ci++];
+      let pack = null;
+      try{ pack = await AlphaData.kline(part, 90); }catch(e){ pack = null; }
+      const got = pack || {};
+      part.forEach(c=>{
+        const bars = got[c];
+        if(Array.isArray(bars) && bars.length) IMP.kb[c] = bars;
+        else IMP.kfail.add(c);
+      });
+      if(onProg) onProg();
+    }
+  }
+  const n = Math.min(3, chunks.length);
+  const ws = [];
+  for(let i = 0; i < n; i++) ws.push(worker());
+  await Promise.all(ws);
+}
+
+/* ---------- 日K衍生字段（按 T 及之前的 bar 算） ---------- */
+function impKV(code, name, bars){
+  const len = bars.length;
+  if(len < 2) return null;
+  const c = i => Number(bars[i][2]) || 0;
+  const v = i => Number(bars[i][5]) || 0;
+  const h = i => Number(bars[i][3]) || 0;
+  const l = i => Number(bars[i][4]) || 0;
+  const last = c(len - 1);
+  const o = {};
+  const chgN = n => (len > n && c(len - 1 - n) > 0) ? (last / c(len - 1 - n) - 1) * 100 : null;
+  o.kChg5 = chgN(5); o.kChg10 = chgN(10); o.kChg20 = chgN(20);
+
+  let zt5 = 0, zt10 = 0;
+  for(let i = Math.max(1, len - 5); i <= len - 1; i++) if(s4IsLimitUp(bars, i, code, name)) zt5++;
+  for(let i = Math.max(1, len - 10); i <= len - 1; i++) if(s4IsLimitUp(bars, i, code, name)) zt10++;
+  o.kZt5 = zt5; o.kZt10 = zt10;
+
+  const lu = s4IsLimitUp(bars, len - 1, code, name);
+  o.kIsZt = lu ? 1 : 0;
+  let prior = 0;
+  for(let i = Math.max(1, len - 6); i <= len - 2; i++) if(s4IsLimitUp(bars, i, code, name)) prior++;
+  o.kFirstZt = (lu && prior === 0) ? 1 : 0;
+
+  let board = 0;
+  for(let i = len - 1; i >= 1; i--){ if(s4IsLimitUp(bars, i, code, name)) board++; else break; }
+  o.kBoard = board;
+
+  if(len >= 2){
+    const pc = c(len - 2);
+    const lim = pc * (1 + s4LimitRatio(code, name));
+    o.kZb = (pc > 0 && h(len - 1) >= lim * 0.998 && !lu) ? 1 : 0;
+  } else o.kZb = 0;
+
+  const avgV = n => { if(len < n) return null; let s = 0; for(let i = len - n; i < len; i++) s += v(i); return s / n; };
+  const avgM = n => { if(len < n) return null; let s = 0; for(let i = len - n; i < len; i++) s += s4Money(bars[i]); return s / n / 1e8; };
+  const v5 = avgV(5), v10 = avgV(10);
+  o.kVol5v10 = (v5 !== null && v10 > 0) ? v5 / v10 : null;
+  let pv5 = null;
+  if(len >= 6){ let s = 0; for(let i = len - 6; i < len - 1; i++) s += v(i); pv5 = s / 5; }
+  o.kVolRatio5 = (pv5 > 0) ? v(len - 1) / pv5 : null;
+  o.kVolShrink = (v(len - 1) > 0 && pv5 > 0) ? pv5 / v(len - 1) : null;
+
+  const ma = n => { if(len < n) return null; let s = 0; for(let i = len - n; i < len; i++) s += c(i); return s / n; };
+  const m5 = ma(5), m10 = ma(10), m20 = ma(20);
+  o.kMa5Dev = (m5 > 0) ? (last / m5 - 1) * 100 : null;
+  o.kMa10Dev = (m10 > 0) ? (last / m10 - 1) * 100 : null;
+  o.kMa20Dev = (m20 > 0) ? (last / m20 - 1) * 100 : null;
+  if(len >= 21){
+    let p = 0; for(let i = len - 21; i < len - 1; i++) p += c(i); p /= 20;
+    o.kMa20Up = (m20 >= p) ? 1 : 0;
+  } else o.kMa20Up = null;
+  o.kMa5Gt10 = (m5 !== null && m10 !== null) ? (m5 > m10 ? 1 : 0) : null;
+  o.kAmt5 = avgM(5); o.kAmt20 = avgM(20); o.kAmt60 = avgM(60);
+  o.kAmp = (len >= 2 && c(len - 2) > 0) ? (h(len - 1) - l(len - 1)) / c(len - 2) * 100 : null;
+  return o;
+}
+
+/* ---------- 求值 ---------- */
+function impSnapVal(s, f){
+  if(!s) return null;
+  const raw = s[f];
+  if(raw === null || raw === undefined) return null;
+  const n = Number(raw);
+  return isFinite(n) ? n : null;
+}
+function impVal(s, kv, f){
+  if(IMP_KF[f]) return kv ? (kv[f] === null || kv[f] === undefined ? null : Number(kv[f])) : null;
+  return impSnapVal(s, f);
+}
+function impCmp(a, op, b){
+  if(a === null || a === undefined) return false;
+  const x = Number(a), y = Number(b);
+  if(!isFinite(x) || !isFinite(y)) return false;
+  switch(op){
+    case '>': return x > y;
+    case '<': return x < y;
+    case '>=': return x >= y;
+    case '<=': return x <= y;
+    case '=': return x === y;
+    case '!=': return x !== y;
+  }
+  return false;
+}
+function impSort(rows){
+  rows.sort((a, b)=>(b.chg || 0) - (a.chg || 0));
+  return rows.slice(0, IMP_CAP);
+}
+
+/* ---------- 名单模式 ---------- */
+function impCodeRows(it){
+  const by = s4UnivByCode();
+  const byName = {};
+  UNIVERSE.forEach(s=>{ const nm = nameFix(s.code, s.name); if(nm) byName[nm] = s; });
+  const out = [];
+  (it.codes || []).forEach(raw=>{
+    const t = String(raw || '').trim();
+    if(!t) return;
+    const code = /^\d{6}$/.test(t) ? t : ((t.match(/\d{6}/) || [''])[0]);
+    let s = code ? by[code] : null;
+    if(!s && byName[t]) s = byName[t];
+    if(!s && t.length >= 2 && !code){
+      for(let i = 0; i < UNIVERSE.length; i++){
+        const nm = nameFix(UNIVERSE[i].code, UNIVERSE[i].name);
+        if(nm && (nm === t || nm.indexOf(t) >= 0)){ s = UNIVERSE[i]; break; }
+      }
+    }
+    if(s){
+      if(out.some(x=>x.code === s.code)) return;
+      out.push(Object.assign({}, s));
+    } else if(code){
+      out.push({ code: code, name: '', chg: null, turnover: null, amount: null });
+    }
+  });
+  return out.slice(0, 500);
+}
+
+/* ---------- 规则模式 ---------- */
+async function impRuleRows(it, T, st, gen){
+  const conds = (it.conds || []).filter(c=>c && IMP_FIELDS[c.f] && c.op && isFinite(Number(c.v)));
+  if(!conds.length) return [];
+  const logic = it.logic === 'OR' ? 'OR' : 'AND';
+  const snap = conds.filter(c=>!IMP_KF[c.f]);
+  const kcs = conds.filter(c=>IMP_KF[c.f]);
+  const snapOk = s => snap.every(c=>impCmp(impSnapVal(s, c.f), c.op, c.v));
+
+  /* 没有日K条件：直接快照求值 */
+  if(!kcs.length){
+    const rows = [];
+    UNIVERSE.forEach(s=>{
+      const ok = logic === 'OR'
+        ? conds.some(c=>impCmp(impSnapVal(s, c.f), c.op, c.v))
+        : snapOk(s);
+      if(ok) rows.push({ code: s.code, name: s.name, chg: Number(s.chg) || 0 });
+    });
+    return impSort(rows);
+  }
+
+  /* 有日K条件：AND 时先用快照条件把候选砍下来；OR 只能全市场拉K */
+  let pool = UNIVERSE;
+  if(logic === 'AND' && snap.length) pool = UNIVERSE.filter(snapOk);
+  if(!pool.length) return [];
+  const codes = [];
+  pool.forEach(s=>{ if(/^\d{6}$/.test(String(s.code || ''))) codes.push(s.code); });
+  const total = codes.length;
+  st.step = '正在拉日K 0/' + total + '…';
+  impThrottledRender();
+  let batches = 0;
+  const alive = () => st.gen === gen;
+  await impFetchK(codes, alive, ()=>{
+    batches++;
+    if(!alive()) return;
+    st.step = '正在拉日K ' + Math.min(total, batches * 80) + '/' + total + '…';
+    impThrottledRender();
+  });
+  if(!alive()) return [];
+  st.step = '正在按条件筛选…';
+  impThrottledRender();
+
+  const rows = [];
+  for(let i = 0; i < pool.length; i++){
+    const s = pool[i];
+    const code = String(s.code || '');
+    if(!/^\d{6}$/.test(code)) continue;
+    let kv = null;
+    if(kcs.length){
+      const bars = s4Cut(IMP.kb[code], T);
+      if(bars.length >= 2) kv = impKV(code, s.name, bars);
+    }
+    const ok = logic === 'OR'
+      ? conds.some(c=>impCmp(impVal(s, kv, c.f), c.op, c.v))
+      : snapOk(s) && kcs.every(c=>impCmp(impVal(s, kv, c.f), c.op, c.v));
+    if(ok) rows.push({ code: code, name: s.name, chg: Number(s.chg) || 0 });
+  }
+  return impSort(rows);
+}
+
+/* ---------- 池子读取（给 renderPools 用） ---------- */
+function impRowsOf(id, kw){
+  const st = IMP.st[id];
+  if(!st || !st.rows || !st.rows.length) return [];
+  const by = s4UnivByCode();
+  const k = String(kw || '').trim().toLowerCase();
+  const out = [];
+  st.rows.forEach(r=>{
+    const s = by[r.code];
+    const base = s || { code: r.code, name: r.name, chg: null, turnover: null, amount: null };
+    const nm = nameFix(base.code, base.name);
+    if(k && !(base.code.includes(k) || String(nm).toLowerCase().includes(k))) return;
+    out.push(Object.assign({}, base));
+  });
+  return out;
+}
+
+/* ---------- 调度 ---------- */
+function impThrottledRender(){
+  const now = Date.now();
+  if(now - IMP_RT < 700) return;
+  IMP_RT = now;
+  renderPools();
+}
+
+function resetImp(){
+  IMP.gen++;
+  IMP.kb = {}; IMP.kfail = new Set(); IMP.kday = '';
+  const list = impListGet();
+  list.forEach(it=>{
+    const st = IMP.st[it.id];
+    if(st){
+      st.gen++; st.busy = false; st.ready = false; st.rows = []; st.at = 0; st.step = ''; st.msg = '';
+    }
+  });
+}
+
+async function impRun(it, T){
+  const st = IMP.st[it.id];
+  if(!st || st.busy) return;
+  st.busy = true; st.gen++; const gen = st.gen;
+  st.step = '正在选股…'; st.msg = '';
+  impThrottledRender();
+  try{
+    let rows = [];
+    if(it.kind === 'codes') rows = impCodeRows(it);
+    else rows = await impRuleRows(it, T, st, gen);
+    if(st.gen !== gen) return;
+    st.rows = rows;
+    st.ready = true; st.at = Date.now(); st.step = '';
+    if(!rows.length) st.msg = '没有满足条件的票';
+  }catch(e){
+    if(st.gen !== gen) return;
+    st.ready = true; st.at = Date.now(); st.step = '';
+    st.msg = '算不出来：' + String((e && e.message) || e);
+  }finally{
+    if(st.gen === gen) st.busy = false;
+  }
+  if(st.gen !== gen) return;
+  renderPools();
+  histAfterRefresh();
+}
+
+function ensureImp(force){
+  const list = impListGet();
+  if(!list.length) return;
+  if(!UNIVERSE.length) return;
+  const T = impBaseYmd();
+  if(!T) return;
+  if(IMP.kday !== T){ IMP.kb = {}; IMP.kfail = new Set(); IMP.kday = T; }
+  list.forEach(it=>{
+    let st = IMP.st[it.id];
+    if(!st){ st = IMP.st[it.id] = { ready:false, busy:false, rows:[], msg:'', step:'', at:0, gen:0 }; }
+    if(st.busy) return;
+    if(st.ready && !force && Date.now() - st.at < IMP_TTL) return;
+    impRun(it, T);
+  });
+}
+
+function impDel(id){
+  const list = impListGet();
+  const i = list.findIndex(x=>x.id === id);
+  if(i < 0) return;
+  const it = list[i];
+  if(!confirm('移除导入的策略「' + it.name + '」？')) return;
+  list.splice(i, 1);
+  impListSave();
+  delete IMP.st[id];
+  renderPools();
+  toast('已移除「' + it.name + '」');
+}
+
+/* ================= 导入弹窗 ================= */
+function impSt(msg, cls){
+  const el = $('#impSt');
+  if(!el) return;
+  el.textContent = msg || '';
+  el.className = 'imp-st' + (cls ? ' ' + cls : '');
+}
+function impOpen(){
+  const m = $('#impMask');
+  if(!m) return;
+  IMP_UI.open = true; IMP_UI.text = ''; IMP_UI.fname = ''; IMP_UI.busy = false;
+  m.hidden = false;
+  const ta = $('#impText'); if(ta) ta.value = '';
+  const nm = $('#impName'); if(nm) nm.value = '';
+  const fn = $('#impFileName'); if(fn) fn.textContent = '还没选文件';
+  const fi = $('#impFile'); if(fi) fi.value = '';
+  const go = $('#impGo'); if(go){ go.disabled = false; go.textContent = '导入并生成池'; }
+  impSt('', '');
+}
+function impClose(){
+  const m = $('#impMask');
+  if(m) m.hidden = true;
+  IMP_UI.open = false; IMP_UI.busy = false;
+}
+function impPickFile(file){
+  if(!file) return;
+  const fn = $('#impFileName');
+  if(fn) fn.textContent = file.name + '（' + Math.max(1, Math.round(file.size / 1024)) + ' KB）';
+  IMP_UI.fname = file.name;
+  const fr = new FileReader();
+  fr.onload = ()=>{
+    IMP_UI.text = String(fr.result || '');
+    const nm = $('#impName');
+    if(nm && !nm.value.trim()){
+      const base = file.name.replace(/\.[^.]+$/, '').replace(/[_\-\s]+/g, ' ').trim();
+      if(base && base.length <= 16) nm.value = base;
+    }
+    impSt('已读取 ' + file.name + '（' + IMP_UI.text.length.toLocaleString() + ' 字）', 'ok');
+  };
+  fr.onerror = ()=>{ impSt('文件读不出来，换个文件试试', 'err'); };
+  fr.readAsText(file);
+}
+
+function impClassify(text, fname){
+  const t = String(text || '').trim();
+  if(!t) return '';
+  const ext = String(fname || '').toLowerCase().split('.').pop();
+  if(/^[\[{]/.test(t)) return 'json';
+  if(ext === 'json') return 'json';
+  const pyish = /(^|\n)\s*(def |class |import |from \w+ import )|get_stock_list|stock_list|set_universe|get_history|get_snapshot|initialize\s*\(|handle_data|PTrade/.test(t);
+  if(pyish || ext === 'py') return 'py';
+  const lines = t.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  const codeLines = lines.filter(x=>/\d{6}/.test(x)).length;
+  if(lines.length && codeLines >= lines.length * 0.6) return 'codes';
+  if(ext === 'csv' || ext === 'txt') return 'codes';
+  return 'py';
+}
+
+function impParseCodes(text){
+  const out = [];
+  const seen = {};
+  String(text || '').split(/[\r\n,，;；\t]+/).forEach(seg=>{
+    const s = seg.trim();
+    if(!s) return;
+    const m = s.match(/(\d{6})/);
+    if(m){
+      const c = m[1];
+      if(!seen[c]){ seen[c] = 1; out.push(c); }
+      return;
+    }
+    const nm = s.replace(/^(sh|sz|bj)/i, '').trim();
+    if(nm && nm.length >= 2 && nm.length <= 10 && !seen[nm]){ seen[nm] = 1; out.push(nm); }
+  });
+  return out.slice(0, 500);
+}
+
+function impNormRule(o){
+  if(!o || typeof o !== 'object') return null;
+  let conds = Array.isArray(o.conds) ? o.conds : null;
+  if(!conds && o.strategy && Array.isArray(o.strategy.conds)) conds = o.strategy.conds;
+  if(!conds) return null;
+  const out = [];
+  conds.forEach(c=>{
+    if(!c) return;
+    const f = String(c.f || '').trim();
+    if(!IMP_FIELDS[f]) return;
+    let op = String(c.op || '').trim();
+    if(op === '≥') op = '>=';
+    if(op === '≤') op = '<=';
+    if(op === '==') op = '=';
+    if(['>', '<', '>=', '<=', '=', '!='].indexOf(op) < 0) return;
+    const v = Number(c.v);
+    if(!isFinite(v)) return;
+    out.push({ f: f, op: op, v: v });
+  });
+  if(!out.length) return null;
+  return {
+    name: String(o.name || '').slice(0, 16),
+    desc: String(o.desc || '').slice(0, 80),
+    logic: o.logic === 'OR' ? 'OR' : 'AND',
+    conds: out.slice(0, 20)
+  };
+}
+
+function impMakeItem(kind, o){
+  return {
+    id: 'imp_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+    name: String(o.name || '导入策略').slice(0, 16),
+    desc: String(o.desc || '').slice(0, 80),
+    kind: kind,
+    logic: o.logic === 'OR' ? 'OR' : 'AND',
+    conds: o.conds || [],
+    codes: o.codes || [],
+    at: Date.now()
+  };
+}
+
+/* ---------- Python 策略：截取 + AI 翻译 ---------- */
+function impTrimPy(text){
+  const t = String(text || '');
+  if(t.length <= 36000) return t;
+  const lines = t.split(/\r?\n/);
+  const blocks = [];
+  let cur = null;
+  lines.forEach(ln=>{
+    const m = ln.match(/^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/);
+    if(m){ cur = { name: m[1], lines: [ln] }; blocks.push(cur); }
+    else if(cur){ cur.lines.push(ln); }
+  });
+  /* 核心选股函数优先：策略文件前面一大半常是适配层 / 工具函数，
+     按顺序取会把额度吃光，真正的候选池函数反而进不去。 */
+  const hot = /(get_stock_list|get_sb_|get_zrzq|yje|check_rise_low_volume|find_first_limit|platform_consolidation|ma5_deviation|volume_shrinkage|10day_increase|5d_avg_turnover|calculate_|select_stock|pick_stock)/i;
+  const kw = /(stock_list|candidate|pool|select|filter|first|limit|zt|zrzq|yje|rzq|sb|weak|strong|pick|score|rise|volume|turnover|ma\d|board|limit_up)/i;
+  const rank = b => hot.test(b.name) ? 0 : (kw.test(b.name) ? 1 : 2);
+  const chosen = blocks.filter(b=>rank(b) < 2).sort((a, b)=>rank(a) - rank(b) || b.lines.length - a.lines.length);
+  const LIMIT = 52000;
+  let out = lines.slice(0, 150).join('\n').slice(0, 6000);
+  let added = 0;
+  for(let i = 0; i < chosen.length; i++){
+    const b = chosen[i];
+    const body = b.lines.join('\n');
+    if(out.length + body.length > LIMIT){
+      if(rank(b) === 0 && body.length > 4000){
+        const cut = body.slice(0, 8000) + '\n# …（后面截断）';
+        if(out.length + cut.length <= LIMIT + 4000){ out += '\n\n# ---- ' + b.name + ' ----\n' + cut; added++; }
+      }
+      continue;
+    }
+    out += '\n\n# ---- ' + b.name + ' ----\n' + body;
+    added++;
+  }
+  if(!added || out.length < 8000) out = t.slice(0, 36000);
+  return out.slice(0, 56000);
+}
+
+const IMP_AI_SYS = [
+'你是 A 股量化策略翻译器。用户会给你一段 Python 选股策略（多为 PTrade / 聚宽风格）。',
+'你要把其中「选股 / 候选池」的条件翻译成下面这套 JSON 规则，前端会用它在本地全市场行情上筛选。',
+'',
+'输出格式（只输出一个 json 代码块，不要解释）：',
+'```json',
+'{"name":"策略名(≤12字)","desc":"一句话说明(≤50字，注明省略了什么)","logic":"AND 或 OR","conds":[{"f":"字段","op":"> >= < <= = !=","v":数值}]}',
+'```',
+'',
+'可用字段（f）：',
+'快照：chg涨跌幅% | price现价 | turnover换手率% | volRatio量比 | amount成交额(亿) | floatCap流通市值(亿) | pe市盈率TTM | ma20Dev距MA20% | rsi RSI(6) | mainInflow主力净流入(亿) | high20创20日新高(1/0) | ztLast距最近涨停交易日(0=今日涨停) | ztDays近4日涨停次数 | ztBoard连板数 | score综合评分',
+'日K（按最近收盘日T）：kChg5/kChg10/kChg20近N日涨幅% | kZt5/kZt10近N日涨停次数 | kIsZt T日涨停(1/0) | kFirstZt T日首板(1/0) | kZb T日炸板(1/0) | kBoard连板数 | kVol5v10 5日均量/10日均量 | kVolRatio5 T日量/前5日均量 | kVolShrink 前5日均量/T日量 | kMa5Dev/kMa10Dev/kMa20Dev距均线% | kMa20Up MA20向上(1/0) | kMa5Gt10 MA5>MA10(1/0) | kAmt5/kAmt20/kAmt60 N日均成交额(亿) | kAmp T日振幅%',
+'',
+'规则：',
+'1. 只翻译能用上面字段表达的日线 / 盘前条件；分钟线、集合竞价、委比、L2、封单、板块联动等没有数据的条件直接忽略，并在 desc 里写「已省略：…」。',
+'2. 每个条件一个对象，最多 14 条。',
+'3. 阈值按代码里的数字原样用（单位对齐：市值 / 成交额都是「亿」，涨幅 / 换手是「%」）。',
+'4. 如果策略里是「多个模式合并」，取最主要的一个模式的选股条件，name 用策略名。',
+'5. 不要输出 json 以外的内容。'
+].join('\n');
+
+function impParseAi(text){
+  const s = String(text || '');
+  let m = s.match(/```json\s*([\s\S]*?)```/i) || s.match(/```\s*([\s\S]*?)```/);
+  let raw = m ? m[1] : null;
+  if(!raw){
+    const i = s.indexOf('{'), j = s.lastIndexOf('}');
+    if(i >= 0 && j > i) raw = s.slice(i, j + 1);
+  }
+  if(!raw) return null;
+  try{ return impNormRule(JSON.parse(raw)); }catch(e){ return null; }
+}
+
+async function impAiTranslate(codeText, fname){
+  if(typeof aiConfigured === 'function' && !aiConfigured()){
+    throw new Error('还没配置 AI —— 先去「设置 → AI 设置」填接口地址、模型和 Key，再回来导入 .py 策略');
+  }
+  const mode = SET.ai.mode || 'chat';
+  const user = '策略文件名：' + (fname || '未命名') + '\n\n策略代码：\n```python\n' + codeText + '\n```';
+  const payload = (mode === 'responses')
+    ? { model: SET.ai.model, instructions: IMP_AI_SYS, input: user, stream: true,
+        max_output_tokens: Math.min(4000, Number(SET.ai.maxTokens) || 2000) }
+    : { model: SET.ai.model, stream: true, temperature: 0.1,
+        messages: [{ role:'system', content: IMP_AI_SYS }, { role:'user', content: user }] };
+  const headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + aiKeyOf() };
+  if(SET.ai.ua && SET.ai.uaText) headers['X-Client-UA'] = SET.ai.uaText;
+  const res = await fetch(aiRoot() + '/api/ai', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: aiEndpoint(SET.ai.base, mode), headers: headers, body: payload, stream: true })
+  });
+  if(!res.body) throw new Error('AI 没有响应体');
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '', acc = '';
+  while(true){
+    const { done, value } = await reader.read();
+    if(done) break;
+    buf += dec.decode(value, { stream: true });
+    let cut;
+    while((cut = buf.indexOf('\n\n')) >= 0){
+      const block = buf.slice(0, cut);
+      buf = buf.slice(cut + 2);
+      const line = block.split('\n').find(l=>l.trim().startsWith('data:'));
+      if(!line) continue;
+      const data = line.slice(line.indexOf('data:') + 5).trim();
+      if(!data || data === '[DONE]') continue;
+      let j;
+      try{ j = JSON.parse(data); }catch(e){ continue; }
+      if(j.error) throw new Error(typeof j.error === 'string' ? j.error : (j.error.message || 'AI 返回错误'));
+      const d = (j.choices && j.choices[0] && ((j.choices[0].delta || {}).content || (j.choices[0].message || {}).content))
+             || (typeof j.delta === 'string' ? j.delta : '')
+             || (typeof j.output_text === 'string' ? j.output_text : '');
+      if(d) acc += d;
+    }
+  }
+  if(!acc.trim()){
+    const tail = (buf || '').trim();
+    const i = tail.indexOf('{');
+    if(i >= 0){
+      try{
+        const j = JSON.parse(tail.slice(i));
+        const txt = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content)
+                 || j.output_text || '';
+        if(txt) acc = txt;
+        else if(j.error) throw new Error(j.error.message || j.error);
+      }catch(e){ if(e && e.message) throw e; }
+    }
+  }
+  return acc;
+}
+
+function impScrollLast(){
+  setTimeout(()=>{
+    const box = $('#pools');
+    if(box) box.scrollTo({ left: box.scrollWidth, behavior:'smooth' });
+    if(typeof mobChipSync === 'function') setTimeout(mobChipSync, 360);
+  }, 80);
+}
+
+async function impGo(){
+  if(IMP_UI.busy) return;
+  const ta = $('#impText');
+  const pasted = ta ? ta.value.trim() : '';
+  const text = pasted || IMP_UI.text;
+  const fname = pasted ? '' : IMP_UI.fname;
+  if(!text || !text.trim()){ impSt('先选一个文件，或者把策略内容粘贴到下面的框里', 'err'); return; }
+  const typedName = (($('#impName') && $('#impName').value) || '').trim();
+  const go = $('#impGo');
+  IMP_UI.busy = true;
+  if(go){ go.disabled = true; go.textContent = '正在解析…'; }
+  try{
+    const raw = text.replace(/^\s*```[a-zA-Z]*\s*\n?/, '').replace(/\n?```\s*$/, '').trim();
+    const kind = impClassify(raw, fname);
+    let item = null;
+    if(kind === 'json'){
+      let obj = null;
+      try{ obj = JSON.parse(raw); }catch(e){ throw new Error('JSON 格式不对：' + e.message); }
+      if(Array.isArray(obj)){
+        item = impMakeItem('codes', { name: typedName || '导入名单', codes: impParseCodes(obj.join('\n')), desc: '导入名单 · ' + obj.length + ' 只' });
+      } else if(obj && Array.isArray(obj.codes) && !obj.conds && !(obj.strategy && obj.strategy.conds)){
+        item = impMakeItem('codes', { name: typedName || obj.name || '导入名单', codes: impParseCodes(obj.codes.join('\n')), desc: '导入名单 · ' + obj.codes.length + ' 只' });
+      } else {
+        const rule = impNormRule(obj);
+        if(!rule) throw new Error('JSON 里没找到可用条件（需要 conds 数组，字段见弹窗说明）');
+        if(typedName) rule.name = typedName.slice(0, 16);
+        item = impMakeItem('rule', rule);
+      }
+    } else if(kind === 'codes'){
+      const codes = impParseCodes(raw);
+      if(!codes.length) throw new Error('名单里没读到股票代码或名称');
+      item = impMakeItem('codes', {
+        name: typedName || (fname ? fname.replace(/\.[^.]+$/, '') : '导入名单'),
+        codes: codes,
+        desc: '导入名单 · ' + codes.length + ' 只'
+      });
+    } else {
+      impSt('AI 正在读策略、翻译选股条件，代码长的话要等十几秒…', '');
+      const code = impTrimPy(raw);
+      const ans = await impAiTranslate(code, fname || '粘贴的代码');
+      const rule = impParseAi(ans);
+      if(!rule) throw new Error('AI 没翻出可用条件：' + String(ans || '空回复').replace(/\s+/g, ' ').slice(0, 80));
+      if(typedName) rule.name = typedName.slice(0, 16);
+      if(!rule.name) rule.name = (fname ? fname.replace(/\.[^.]+$/, '') : '导入策略').slice(0, 16);
+      item = impMakeItem('rule', rule);
+    }
+    if(!item) throw new Error('导入失败：没识别出策略内容');
+    const list = impListGet();
+    let base = item.name, n = 2;
+    while(list.some(x=>x.name === item.name)){ item.name = base.slice(0, 13) + '(' + (n++) + ')'; }
+    list.push(item);
+    impListSave();
+    IMP.st[item.id] = { ready:false, busy:false, rows:[], msg:'', step:'正在按策略选股…', at:0, gen:0 };
+    IMP_UI.busy = false;
+    if(go){ go.disabled = false; go.textContent = '导入并生成池'; }
+    impClose();
+    toast('已导入「' + item.name + '」，正在生成策略池');
+    ensureImp(true);
+    renderPools();
+    impScrollLast();
+  }catch(e){
+    impSt(String((e && e.message) || e), 'err');
+    IMP_UI.busy = false;
+    if(go){ go.disabled = false; go.textContent = '导入并生成池'; }
+  }
+}
+
+/* ---------- 绑定 ---------- */
+(function impBind(){
+  const btn = $('#btnImpStg');
+  if(btn) btn.addEventListener('click', impOpen);
+  const mask = $('#impMask');
+  if(mask) mask.addEventListener('click', e=>{ if(e.target === mask) impClose(); });
+  const x = $('#impClose'); if(x) x.addEventListener('click', impClose);
+  const c = $('#impCancel'); if(c) c.addEventListener('click', impClose);
+  const go = $('#impGo'); if(go) go.addEventListener('click', impGo);
+  const fi = $('#impFile');
+  if(fi) fi.addEventListener('change', ()=>{ const f = fi.files && fi.files[0]; if(f) impPickFile(f); });
+  document.addEventListener('keydown', e=>{ if(e.key === 'Escape' && IMP_UI.open) impClose(); });
+  document.addEventListener('click', e=>{
+    const d = e.target.closest('[data-delimp]');
+    if(d){ e.stopPropagation(); impDel(d.dataset.delimp); }
+  });
+})();
+
 /* ================= 策略⑤ B+2 ================= */
 const B2 = { bars:{}, fail:new Set(), busy:false, ready:false };
 const B2_SIZE = 30;
@@ -17016,11 +17791,14 @@ function poolColHtml(it, arr, emptyMsg, tailFn, note){
       + '</div>';
   }).join('') : '<div class="pools-empty">' + emptyMsg + '</div>';
   const noteHtml = note ? '<div class="pool-note">' + esc(note) + '</div>' : '';
+  const isImp = !!it.del;
   return '<section class="pool">'
-    + '<div class="pool-h">'
-    + '<b>' + (it.no ? it.no + ' ' : '') + it.n + '</b>'
+    + '<div class="pool-h' + (isImp ? ' imp-h' : '') + '">'
+    + '<b' + (isImp ? ' title="' + esc(it.n) + '"' : '') + '>' + (it.no ? it.no + ' ' : '') + (isImp ? esc(it.n) : it.n) + '</b>'
+    + (isImp ? '<button class="pool-del" data-delimp="' + esc(it.del) + '" title="移除这个导入的策略">&times;</button>' : '')
     + '<em>' + arr.length + '</em>'
-    + '<span>' + (avg == null ? '—' : '均涨 ' + pct(avg)) + '</span></div>'
+    + '<span>' + (avg == null ? '—' : '均涨 ' + pct(avg)) + '</span>'
+    + '</div>'
     + '<div class="pool-list">' + noteHtml + rows + '</div>'
     + '</section>';
 }
@@ -17090,6 +17868,22 @@ function renderPools(){
   /* 实时那份算出来了就顺手存一份，明天早上才有得看 */
   if(B2.ready && (g[5] || []).length) b2sSave(histTradeDay(), g[5]);
   html += poolColHtml(B2_ITEM, b2Arr, b2Empty, b2Tail, b2Note);
+
+  /* 导入策略：每一条一个池列，排在最右边（手机上出现在池子标签栏末尾） */
+  const impList = impListGet();
+  if(impList.length){
+    if(UNIVERSE.length) ensureImp();
+    const impTail = x => (Number(x.amount) > 0 ? Number(x.amount).toFixed(0) + '亿' : '—');
+    impList.forEach(it=>{
+      const st = IMP.st[it.id] || {};
+      const arr = impRowsOf(it.id, state.kw);
+      let empty = '正在按导入的策略选股…';
+      if(!UNIVERSE.length) empty = '还没有行情数据，先在上方选数据源加载';
+      else if(st.step) empty = st.step;
+      else if(st.ready) empty = st.msg || '今天没有满足条件的票';
+      html += poolColHtml({ d: 0, no: '', n: it.name, del: it.id }, arr, empty, impTail, it.desc || (it.kind === 'codes' ? '导入名单' : ''));
+    });
+  }
 
   box.innerHTML = html;
   poolNavUpdate();          /* 列数 / 宽度变了，翻页条跟着更新 */
@@ -19572,6 +20366,7 @@ async function applySource(cfg, silent){
     resetZtHist();   /* 换了源 / 换了日期，之前的涨停轨迹不能接着用 */
     resetB2();       /* 均线同理：换了源，前 30 名和日K都要重算 */
     resetS4();       /* 四模式同理：涨停池 / 日K / 结果全部作废 */
+    resetImp();      /* 导入策略同理：日K / 结果全部作废 */
     /* 盘前：快照里只有昨收，没有涨跌幅。先定下来，量比要用它选口径 */
     state.preOpen = !!(rows[0] && rows[0].preOpen);
     /* 量比：三家数据源都不给，以前填常数 1 导致「量比 > 1.5」永远 0 只。
